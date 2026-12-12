@@ -165,6 +165,34 @@ struct SearchAndPageTests {
         #expect((try? radio?.get())?.map(\.id) == Fixtures.radio.map(\.id))
     }
 
+    /// A cold server is still reading Spotify's playlists: Home asks again a few times instead of waiting for a restart.
+    @Test func homeAsksAgainWhileTheServerIsStillFillingIt() async throws {
+        let model = HomeModel()
+        let api = gatedAPI
+        let load = Task { await model.loadUntilReady(using: api, pauses: [.zero, .zero, .zero]) }
+        let stale = #"{"stale":true,"shelves":[]}"#
+        let charts = #"{"id":"charts","title":"Spotify charts","kind":"tracks","source":"spotify","items":[{"id":"fixSONG0001"}]}"#
+        #expect(await gated.waitForRequests(1))
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: stale))
+        #expect(await gated.waitForRequests(1))
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"stale":false,"shelves":[\#(charts)]}"#))
+        await load.value
+        #expect(model.feed(on: api.server).value?.shelves.map(\.id) == ["charts"])
+        #expect(!(await gated.waitForRequests(1, timeout: .milliseconds(50))))
+    }
+
+    @Test func homeStopsAskingAfterItsPauses() async {
+        let model = HomeModel()
+        let api = gatedAPI
+        let load = Task { await model.loadUntilReady(using: api, pauses: [.zero]) }
+        for _ in 0..<2 {
+            #expect(await gated.waitForRequests(1))
+            #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"stale":true,"shelves":[]}"#))
+        }
+        await load.value
+        #expect(model.feed(on: api.server).value?.stale == true)
+    }
+
     @Test func onlyTheLatestMixTapPlays() async {
         let model = HomeModel()
         let api = gatedAPI

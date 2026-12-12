@@ -16,6 +16,23 @@ final class HomeModel {
         stateServer == server ? feed : .loading
     }
 
+    /// Loads Home, and again after each of `pauses` while the server says it is still filling it (a first build, or
+    /// Spotify's playlists being read and linked). Ends when the view goes away or the server changes.
+    func loadUntilReady(using api: ReefAPI,
+                        pauses: [Duration] = [.seconds(8), .seconds(15), .seconds(30), .seconds(60)]) async {
+        await load(using: api)
+        for pause in pauses {
+            guard stateServer == api.server, feed.value?.stale == true else { return }
+            do {
+                try await Task.sleep(for: pause)
+            } catch {
+                return
+            }
+            guard stateServer == api.server else { return }
+            await load(using: api)
+        }
+    }
+
     func load(using api: ReefAPI) async {
         loadGeneration += 1
         let generation = loadGeneration

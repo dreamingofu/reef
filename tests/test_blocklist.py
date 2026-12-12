@@ -1,4 +1,4 @@
-"""Blocked artists: the list itself, its routes, and filtering of search / radio / link playlists / tiles."""
+"""Blocked artists: the list itself, its routes, and filtering of search / radio / link playlists."""
 import json
 import threading
 
@@ -9,7 +9,6 @@ import blocklist
 import config
 import sources
 import streamer
-import tiles
 import ytmusic
 
 DAFT = "UCRr1xG_2WIDs18a6cIiCxeA"
@@ -173,12 +172,3 @@ def test_link_playlist_all_blocked_404(client, ytm):
         blocklist.add(None, name)
     r = client.get("/api/link", query_string={"url": "https://www.youtube.com/playlist?list=PLabcdefghijkl12"})
     assert r.status_code == 404
-
-
-def test_search_tiles_skip_blocked(monkeypatch, tmp_path, ytm):
-    monkeypatch.setattr(config, "YTMUSIC", False)
-    monkeypatch.setattr(tiles, "TILES_FILE", tmp_path / "tiles.json")
-    monkeypatch.setattr(tiles.youtube.SOURCE, "search", lambda q, limit: [dict(t) for t in ytm])
-    blocklist.add(DAFT, "Daft Punk")
-    tiles.refresh()
-    assert all(t["ids"] == ["bbbbbbbbbbb", "ccccccccccc"] for t in tiles.load())

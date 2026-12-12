@@ -126,7 +126,6 @@ def test_home_names_follow_aliases(client, monkeypatch, tmp_path):
         monkeypatch.setattr(config, name, tmp_path / f"{name.lower()}.json")
     monkeypatch.setattr(history, "HISTORY_FILE", tmp_path / "history.json")
     monkeypatch.setattr(home.tiles, "load", lambda: [])
-    monkeypatch.setattr(home.charts, "_cache", {})
     seed = tr("aaaaaaaaaaa", [("BeyonceVEVO", None)])
     home._file.save({"generated_at": 1.0, "next_at": 9e12, "source": "fresh", "reason": None, "ytm": False,
                      "seeds": 1, "shelves": [

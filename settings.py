@@ -60,7 +60,13 @@ SCHEMA = {
                                    "Search API instead (official, no account; it sees what you type)."},
     "charts_country": {"type": "text", "pattern": r"[A-Z]{2}", "upper": True, "default": lambda: config.CHARTS_COUNTRY,
                        "label": "Charts country",
-                       "help": "Whose YouTube Music charts Home and Charts show: ZZ = global, else a country code."},
+                       "help": "Whose Spotify Top 50 Home and Charts show: ZZ = global, else a country code (the "
+                               "global one where Spotify has none)."},
+    "spotify_home": {"type": "bool", "default": lambda: spotify_home_default(),
+                     "label": "Spotify charts and moods",
+                     "help": "Home's charts, moods and genres from Spotify's public playlists, played as YouTube audio. "
+                             "Reef reads the playlists without an account. Off = no charts or moods. Turning Spotify "
+                             "search off turns this off too, unless it's set here."},
     "listenbrainz_token": {"type": "secret", "default": lambda: "", "label": "ListenBrainz token",
                            "help": "User token from listenbrainz.org/settings, for scrobbling. Never shown again once saved."},
     "scrobble_enabled": {"type": "bool", "default": lambda: True, "label": "Scrobble to ListenBrainz",
@@ -88,6 +94,18 @@ SCHEMA = {
                             "label": "Invidious instances",
                             "help": "Comma-separated API URLs, YouTube fallbacks; blank = the reef.env list."},
 }
+
+
+def spotify_home_default():
+    """Home's Spotify playlists don't need the Spotify search source, so they are on by default. Someone who turned
+    Spotify off outright (Settings first, else REEF_SPOTIFY_WEB=0) doesn't want it asked at all: off, unless
+    REEF_SPOTIFY_HOME says otherwise."""
+    if config.SPOTIFY_HOME is not None:
+        return config.SPOTIFY_HOME
+    web = _overrides().get("spotify_web")
+    return web if isinstance(web, bool) else not config.SPOTIFY_WEB_OFF
+
+
 SECRET_MAX = 200
 URLS_MAX = 10
 URL_MAX = 300

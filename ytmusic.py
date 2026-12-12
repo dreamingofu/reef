@@ -158,6 +158,13 @@ def _remember_art(video_id, base):
             _art.popitem(last=False)
 
 
+def learn_art(video_id, url):
+    """Remember the square cover `url` of a track found earlier (a restart forgets them). Any other URL is ignored."""
+    base = _square_base(url)
+    if base:
+        _remember_art(video_id, base)
+
+
 def square_art(video_id, size):
     """Square art URL at `size` px for a track seen in a YT Music response, else None."""
     with _art_lock:

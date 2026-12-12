@@ -307,7 +307,6 @@ def home_files(monkeypatch, tmp_path, yt):
     monkeypatch.setattr(ytmusic, "enabled", lambda: True)
     monkeypatch.setattr(ytmusic, "retry_after", lambda max_age=300: None)
     monkeypatch.setattr(home.tiles, "load", lambda: [])
-    monkeypatch.setattr(home.charts, "_cache", {})
     rows = [{"title": "Quick picks", "kind": "tracks", "items": [_song(1), _song(2)]},
             {"title": "Mixed for you", "kind": "cards",
              "items": [{"type": "playlist", "id": "RDCLAK5uy_abcdefghijkl", "title": "Mix", "subtitle": None,

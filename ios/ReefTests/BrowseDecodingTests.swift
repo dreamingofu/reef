@@ -47,6 +47,29 @@ struct BrowseDecodingTests {
         #expect(try decode(Track.self, String(decoding: JSONEncoder().encode(track), as: UTF8.self)).id == "mc:7")
     }
 
+    /// Home's own playback (Shuffle Liked) follows the server's rule: YouTube's and the library's songs as they are, a
+    /// retired provider's only when saved, any other under its linked YouTube id or not at all.
+    @Test func homePlaysLinkedYouTubeSongs() throws {
+        let feed = try decode(HomeFeed.self, """
+        {"shelves":[],"links":{"sp:1":"NOMa56y_Was","ap:2":"not a video","sc:3":"sp:4"}}
+        """)
+        let songs = ["dQw4w9WgXcQ", "sp:1", "ap:2", "sc:3", "nd:5", "mc:6", "mc:7", "sc:8"].map {
+            Track(id: $0, title: "T", artist: "A", albumID: "MPREb_abcdefgh", kept: true, libraryID: "n")
+        }
+        let playable = feed.playable(songs) { ["mc:6", "sc:8"].contains($0.id) }
+        #expect(playable.map(\.id) == ["dQw4w9WgXcQ", "NOMa56y_Was", "nd:5", "mc:6"])
+        #expect(playable[1].title == "T" && playable[1].libraryID == nil && playable[1].kept == nil)
+        // A server from before the links: its songs play as they always did.
+        let older = try decode(HomeFeed.self, #"{"shelves":[]}"#)
+        #expect(older.playable(songs) { _ in false } == songs)
+    }
+
+    /// What this server sends for Spotify's playlists passes the ids the app routes to.
+    @Test func spotifyPlaylistsAndMoodsAreRoutable() throws {
+        #expect(BrowseID.playlist("37i9dQZEVXbMDoHDwVN2tF") != nil)
+        #expect(BrowseID.moodParams("spotify-pop") != nil)
+    }
+
     @Test func theHomeFeedDecodesEveryKnownShelfKind() throws {
         let feed = try decode(HomeFeed.self, """
         {"generated_at":1,"stale":true,"source":"fallback","shelves":[

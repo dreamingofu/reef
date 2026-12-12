@@ -572,3 +572,18 @@ test("restoreBackup: a failed restore reloads nothing and keeps the caches", asy
   assert.deepEqual([detail.cache.has("local/p1"), app.lyr.cache.get("playing"), app.st.restoreBusy, app.log.status], [true, kept, false, 1]);
   app.untouched();
 });
+
+// ---------- Home's Spotify tiles ----------
+
+test("loadHome: tiles follow the answer, so an outage leaves none, and a cold server is asked again a few times", async () => {
+  const srv = server(), timers = [];
+  const pop = { label: "Pop", params: "spotify-pop" };
+  const state = { view: "library", home: null, homeErr: null, tiles: [{ label: "Old search tile", query: "pop hits" }] };
+  const s = scope(["loadHome", "HOME_RETRIES"], { restoreGen: 0, homeAt: 0, homeTries: 0, homeTimer: undefined, api: srv.api, DC, state,
+    noteKept() {}, renderHome() {}, store: { set() {} }, clearTimeout() {}, setTimeout: (f, ms) => { timers.push({ f, ms }); } });
+  const answer = async (body, run) => { const p = run(); srv.take("/api/home").resolve(body); await flush(); return p; };
+  await answer({ stale: true, shelves: [{ id: "moods", kind: "moods", source: "spotify", items: [pop] }] }, () => s.loadHome());
+  assert.deepEqual(state.tiles, [pop]);
+  while (timers.length) await answer({ stale: true, shelves: [] }, timers.shift().f);
+  assert.deepEqual([state.tiles, s.homeTries], [[], s.HOME_RETRIES]);
+});

@@ -53,11 +53,11 @@ test("viewTracks: filter by words (accents folded), sort stable by name / artist
 test("homePlan: moods out, quick first, server order kept, local jump back inserted", () => {
   const shelves = [{ id: "quick", kind: "tracks", items: [1] }, { id: "on_repeat", kind: "tracks", items: [1] },
     { id: "mixed", kind: "seeds", items: [1] }, { id: "liked", kind: "tracks", items: [1] },
-    { id: "ytm:x", kind: "cards", items: [1] }, { id: "charts", kind: "tracks", items: [1] },
-    { id: "empty", kind: "tracks", items: [] }, { id: "moods", kind: "moods", items: [{ label: "Chill" }] }];
+    { id: "ytm:x", kind: "cards", items: [1] }, { id: "charts", kind: "tracks", source: "spotify", items: [1] },
+    { id: "empty", kind: "tracks", items: [] }, { id: "moods", kind: "moods", source: "spotify", items: [{ label: "Chill", params: "spotify-chill" }] }];
   const p = DC.homePlan(shelves, { recent: 3 });
   assert.equal(p.quick, "quick");
-  assert.deepEqual(p.moods, [{ label: "Chill" }]);
+  assert.deepEqual(p.moods, [{ label: "Chill", params: "spotify-chill" }]);
   assert.deepEqual(p.order.map((s) => s.id), ["on_repeat", "mixed", "jump_back", "liked", "ytm:x", "charts"]);
   assert.equal(p.order[2].local, true);
   assert.deepEqual(DC.homePlan(shelves, { recent: 0 }).order.map((s) => s.id), ["on_repeat", "mixed", "liked", "ytm:x", "charts"]);
@@ -239,4 +239,26 @@ test("no discovery function mutates its inputs", () => {
   assert.notEqual(DC.dropRecent(recents, "zzz").list, recents);
   assert.notEqual(DC.putBack(recents, "One", 0), recents);
   assert.notEqual(DC.blockAdd(blocked, null), blocked);
+});
+
+test("homePlan: charts and moods are Spotify's or not there (a copy an older Reef stored)", () => {
+  const p = DC.homePlan([{ id: "charts", kind: "tracks", items: [1] },
+    { id: "moods", kind: "moods", items: [{ label: "Chill", query: "chill lofi" }] }, { id: "liked", kind: "tracks", items: [1] }]);
+  assert.deepEqual([p.moods, p.order.map((s) => s.id)], [[], ["liked"]]);
+  const q = DC.homePlan([{ id: "moods", kind: "moods", source: "spotify", items: [{ label: "Search me" }, { label: "Pop", params: "spotify-pop" }] }]);
+  assert.deepEqual(q.moods.map((m) => m.label), ["Pop"]); // a tile without a page would be a search
+});
+
+test("homeTracks: YouTube's and the library's as they are, others under their linked id or not at all", () => {
+  const yt = "aaaaaaaaaaa", kept = (id) => ["mc:1", "sp:kept"].includes(id);
+  const list = [tr(yt), tr("sp:1", "One", { album_id: "x", nd_id: "n", source: "sp" }), tr("sc:2"), tr("nd:3"), tr("mc:1"),
+    tr("mc:2"), tr("sp:kept"), tr("ap:4")];
+  const stored = JSON.stringify(list);
+  const out = DC.homeTracks(list, { "sp:1": "bbbbbbbbbbb", "ap:4": yt }, kept);
+  assert.deepEqual(out.map((t) => t.id), [yt, "bbbbbbbbbbb", "nd:3", "mc:1"]); // a live provider's kept song needs its link too
+  assert.deepEqual([out[1].title, out[1].source, out[1].origin_id, out[1].nd_id, out[1].album_id],
+    ["One", "yt", "sp:1", undefined, undefined]);
+  assert.equal(JSON.stringify(list), stored); // what is remembered keeps its id
+  assert.deepEqual(DC.homeTracks(list, undefined, kept).map((t) => t.id), [yt, "nd:3", "mc:1"]);
+  assert.deepEqual(DC.homeTracks(null), []);
 });
