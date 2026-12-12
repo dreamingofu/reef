@@ -10,7 +10,9 @@ struct KeepJobsCard: View {
         let visible = jobs.visibleJobs(on: settings.address)
         if !visible.isEmpty {
             VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                SectionTitle("Downloading to Android")
+                Text("Downloading to Android")
+                    .font(.callout.bold())
+                    .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
                     ForEach(visible) { job in
                         KeepJobRow(job: job)

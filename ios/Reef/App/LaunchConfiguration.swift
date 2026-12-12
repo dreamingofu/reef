@@ -14,6 +14,11 @@ struct LaunchConfiguration: Sendable {
     static let spotifyArtworkArgument = "-ReefUITestSpotifyArtwork"
     /// With fixtures: the first delete of a kept copy fails like a server I/O error (nothing is deleted).
     static let deleteFailsArgument = "-ReefUITestDeleteFails"
+    /// With fixtures: every answer to Home takes six seconds, so a test can leave the page first.
+    static let slowHomeArgument = "-ReefUITestSlowHome"
+    /// With fixtures: time passes while a song plays, each song lasts 30 seconds and the next one follows (otherwise
+    /// a song stands still).
+    static let runningClockArgument = "-ReefUITestRunningClock"
 
     let usesFixtures: Bool
     var keepsFixtureSession = false
@@ -22,6 +27,8 @@ struct LaunchConfiguration: Sendable {
     var fixtureWebAuth = "complete"
     var fixtureSpotifyArtwork = false
     var fixtureDeleteFails = false
+    var fixtureSlowHome = false
+    var fixtureRunningClock = false
 
     static var current: LaunchConfiguration {
         #if DEBUG
@@ -35,7 +42,9 @@ struct LaunchConfiguration: Sendable {
                                    isUnitTestHost: process.environment["XCTestConfigurationFilePath"] != nil,
                                    fixtureWebAuth: webAuth ?? "complete",
                                    fixtureSpotifyArtwork: arguments.contains(spotifyArtworkArgument),
-                                   fixtureDeleteFails: arguments.contains(deleteFailsArgument))
+                                   fixtureDeleteFails: arguments.contains(deleteFailsArgument),
+                                   fixtureSlowHome: arguments.contains(slowHomeArgument),
+                                   fixtureRunningClock: arguments.contains(runningClockArgument))
         #else
         LaunchConfiguration(usesFixtures: false)
         #endif

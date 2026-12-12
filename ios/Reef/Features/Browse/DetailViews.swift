@@ -3,32 +3,32 @@ import SwiftUI
 struct AlbumView: View {
     @Environment(ServerSettings.self) private var settings
     @State private var model = PageModel<AlbumPage>()
+    @State private var tint: ArtworkTint?
     let id: String
 
     var body: some View {
         PageStateView(state: model.state(for: .init(server: settings.address, id: id)),
                       failureTitle: "Album Didn't Load", retry: retry) { album in
-            List {
-                PageHeader(artwork: album.thumb, identity: .album(title: album.title, artist: album.artist),
-                           title: album.title, subtitle: credit(album), credits: album.artists,
-                           detail: album.year, tracks: album.tracks)
+            TintedPage(title: album.title, tint: tint) {
+                PageHeader(art: .cover(album.thumb, identity: .album(title: album.title, artist: album.artist)),
+                           isCentered: true, title: album.title, subtitle: credit(album), credits: album.artists,
+                           detail: ["Album", album.year].compactMap { $0 }.joined(separator: " · "),
+                           tracks: album.tracks, tint: $tint) {
+                    PageMenu { PageSongActions(tracks: album.tracks) }
+                }
+            } rows: {
                 if album.blocked {
                     Label("You've hidden this artist.", systemImage: "eye.slash")
                         .foregroundStyle(.secondary)
                         .reefRow()
                 }
-                Section(heading: "Songs") {
-                    ForEach(album.tracks.indices, id: \.self) { index in
-                        TrackRow(queue: album.tracks, index: index, number: index + 1)
-                    }
+                ForEach(album.tracks.indices, id: \.self) { index in
+                    TrackRow(queue: album.tracks, index: index, number: index + 1)
                 }
                 .reefRow()
             }
-            .reefList()
             .refreshable(action: reload)
         }
-        .navigationTitle("Album")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
     }
 
@@ -56,21 +56,27 @@ struct ArtistView: View {
     var body: some View {
         PageStateView(state: model.state(for: .init(server: settings.address, id: id)),
                       failureTitle: "Artist Didn't Load", retry: retry) { artist in
-            List {
-                PageHeader(artwork: artist.thumb, identity: .artist(artist.name), artist: .page(artist),
-                           title: artist.name, detail: artist.description, isCircle: true, tracks: artist.songs)
+            TintedPage(title: artist.name, tint: nil, bleedsToTop: true) {
+                ArtistHeader(artist: artist)
+            } rows: {
                 if artist.blocked {
                     Label("You've hidden this artist.", systemImage: "eye.slash")
                         .foregroundStyle(.secondary)
                         .reefRow()
                 }
                 if !artist.songs.isEmpty {
-                    Section {
+                    Section(heading: "Popular") {
                         ForEach(artist.songs.indices, id: \.self) { index in
-                            TrackRow(queue: artist.songs, index: index)
+                            TrackRow(queue: artist.songs, index: index, rank: index + 1)
                         }
-                    } header: {
-                        topSongsHeading(artist.songsPlaylistID)
+                        if let list = artist.songsPlaylistID {
+                            Button("See all songs") {
+                                openRoute(.remotePlaylist(list))
+                            }
+                            .buttonStyle(OutlinePillButtonStyle())
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("artist.allSongs")
+                        }
                     }
                     .reefRow()
                 }
@@ -84,35 +90,11 @@ struct ArtistView: View {
                     }
                     .reefRow()
                 }
-                cardShelf("Fans Also Like", artist.related.map(\.card))
+                cardShelf("Fans also like", artist.related.map(\.card))
             }
-            .reefList()
             .refreshable(action: reload)
         }
-        .navigationTitle("Artist")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
-    }
-
-    /// "Top Songs", and beside it the way to all of them, so the releases follow straight after the songs.
-    private func topSongsHeading(_ list: String?) -> some View {
-        HStack {
-            ListHeading("Top Songs")
-            Spacer(minLength: ReefTheme.Gap.sm)
-            if let list {
-                Button("All Songs") {
-                    openRoute(.remotePlaylist(list))
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(ReefTheme.accent)
-                .frame(minHeight: ReefTheme.minTap)
-                .contentShape(Rectangle())
-                .textCase(nil)
-                .padding(.vertical, -ReefTheme.Gap.sm)
-                .accessibilityHint("Opens every song by this artist")
-            }
-        }
-        .listRowInsets(.vertical, ReefTheme.Gap.xs)
     }
 
     @ViewBuilder
@@ -141,19 +123,96 @@ struct ArtistView: View {
     }
 }
 
+/// The portrait across the whole width from the top of the screen, the name large over its darkened foot, then who they
+/// are and what their songs can do.
+private struct ArtistHeader: View {
+    let artist: ArtistPage
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 46
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
+            ZStack(alignment: .bottomLeading) {
+                ArtworkView(url: artist.thumb, identity: .artist(artist.name), artist: .page(artist), cornerRadius: 0,
+                            provenance: $artworkMatch)
+                    .aspectRatio(contentMode: .fill)
+                    .containerRelativeFrame(.horizontal)
+                    .frame(height: 350, alignment: .top)
+                    .clipped()
+                LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0),
+                                       .init(color: .clear, location: 0.3),
+                                       .init(color: .black.opacity(0.1), location: 0.5),
+                                       .init(color: .black.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                Text(artist.name)
+                    .font(.system(size: nameSize, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal)
+                    .padding(.bottom, ReefTheme.Gap.sm)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("page.title")
+            }
+            .frame(height: 350)
+            VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
+                if let artworkMatch {
+                    SpotifyArtworkLink(match: artworkMatch)
+                        .padding(.vertical, -ReefTheme.Gap.sm)
+                }
+                if let description = artist.description, !description.isEmpty {
+                    Text(description)
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                }
+                PageActions(tracks: artist.songs) {
+                    PageMenu { PageSongActions(tracks: artist.songs) }
+                }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, ReefTheme.Gap.sm)
+        .background(ReefTheme.canvas)
+    }
+}
+
+/// A small outlined pill, for a quiet way on at the end of a section.
+struct OutlinePillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, ReefTheme.Gap.lg)
+            .frame(minHeight: 32)
+            .overlay(Capsule().strokeBorder(ReefTheme.chipEdge, lineWidth: 1))
+            .frame(minHeight: ReefTheme.minTap)
+            .contentShape(Rectangle())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+    }
+}
+
 struct RemotePlaylistView: View {
     @Environment(ServerSettings.self) private var settings
     @State private var model = PageModel<RemotePlaylistPage>()
+    @State private var tint: ArtworkTint?
     let id: String
 
     var body: some View {
         PageStateView(state: model.state(for: .init(server: settings.address, id: id)),
                       failureTitle: "Playlist Didn't Load", retry: retry) { page in
-            List {
-                PageHeader(artwork: page.thumb, title: page.title ?? "Mix", subtitle: page.author,
-                           detail: PageHeader.songs(page.tracks.count, page.description),
-                           tracks: page.tracks, downloadKey: "public:\(id)")
-                Section(heading: "Songs") {
+            TintedPage(title: page.title ?? "Mix", tint: tint) {
+                PageHeader(art: .cover(page.thumb), title: page.title ?? "Mix", subtitle: page.author,
+                           detail: PageArt.songs(page.tracks.count, page.description), tracks: page.tracks,
+                           downloadKey: "public:\(id)", tint: $tint) {
+                    DownloadAllButton(tracks: page.tracks, key: "public:\(id)")
+                    PageMenu { PageSongActions(tracks: page.tracks) }
+                }
+            } rows: {
+                Group {
                     if page.tracks.isEmpty {
                         Text("This playlist is empty.")
                             .foregroundStyle(.secondary)
@@ -164,11 +223,8 @@ struct RemotePlaylistView: View {
                 }
                 .reefRow()
             }
-            .reefList()
             .refreshable(action: reload)
         }
-        .navigationTitle("Playlist")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
     }
 

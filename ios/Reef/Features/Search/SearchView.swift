@@ -1,16 +1,23 @@
 import SwiftUI
 
-/// One field for titles, artists, a pasted link or words remembered from a song. While it is typed, suggestions
-/// show; Return searches (and puts the keyboard away), with songs found by their lyrics in a section of their own.
+/// One field for titles, artists, a pasted link or words remembered from a song. Until it is used the page is its name,
+/// the white field and tiles to browse by; tapped, the field goes dark and to the top, with Cancel. While it is typed,
+/// suggestions show; Return searches (and puts the keyboard away), with songs found by their lyrics in a section of their
+/// own.
 struct SearchView: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(SourceCatalog.self) private var catalog
     @Environment(SearchHistory.self) private var history
     let model: SearchModel
-    /// Each entry into the tab: Home's search pill focuses the field, the tab bar leaves the keyboard closed.
+    /// Each entry into the tab: Home's search button focuses the field, the strip leaves the keyboard closed.
     let entry: SearchEntry
+    /// Home's feed, whose moods and genres are the tiles to browse by.
+    let home: HomeModel
     @FocusState private var fieldFocused: Bool
+    /// The field was tapped (and Cancel not yet): recent searches stay while they are scrolled, keyboard or not.
+    @State private var isOpen = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var model = model
@@ -21,81 +28,61 @@ struct SearchView: View {
         let suggestionRequest = model.suggestionRequest(defaultSource: defaultSource, server: server)
         let state = model.state(for: request, on: server)
         let typed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Recent searches: all of them while the field is empty (focused or not: at the largest text sizes reaching them
-        // scrolls the keyboard away), the ones holding the text while it is typed (until it is searched: then its
+        // Searching, from the first tap on the field until Cancel; a query left behind counts too.
+        let isActive = isOpen || fieldFocused || !model.query.isEmpty
+        // Recent searches: all of them while the field is empty (the keyboard may be scrolled away), the ones holding the text while it is typed (until it is searched: then its
         // results show).
         let recent: [String] = typed.isEmpty
             ? history.entries(on: server)
             : (typed == model.submittedQuery ? [] : history.matches(typed, on: server))
-        List {
-            if let suggestionRequest {
-                if !recent.isEmpty {
-                    RecentSearchesSection(entries: recent, showsClear: false, search: searchAgain,
-                                          remove: { history.remove($0, on: server) }, clear: {})
-                        .reefRow()
-                }
-                SuggestionSections(suggestions: model.suggestions(for: suggestionRequest),
-                                   sourceName: sources.first { $0.key == suggestionRequest.source }?.name,
-                                   search: searchAgain,
-                                   onSelect: dismissKeyboard)
-                    .reefRow()
-            } else {
-                Section {
-                    if !pinsScope {
-                        SearchScope(source: $model.source, filter: $model.filter, request: request, sources: sources)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    }
-                    if let source = sources.first(where: { $0.key == request.source }), source.catalogOnly {
-                        // A catalog source's songs aren't its own audio: say so where its songs are.
-                        Text("\(source.name) songs play as a matched recording from YouTube.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("search.source.matched")
-                    }
-                }
-                .listRowSeparator(.hidden)
-                .reefRow()
-                if !recent.isEmpty {
-                    RecentSearchesSection(entries: recent, showsClear: typed.isEmpty, search: searchAgain,
-                                          remove: { history.remove($0, on: server) },
-                                          clear: { history.clear(on: server) })
-                        .reefRow()
-                }
-                SearchStateRow(state: state, query: request.query,
-                               source: sources.count > 1 ? sources.first { $0.key == request.source }?.name : nil,
-                               retry: model.retry)
-                SearchResultsContent(state: state, onSelect: dismissKeyboard)
-                    .reefRow()
-                if let lyrics = model.lyricsMatches(for: request, on: server) {
-                    LyricsMatchesSection(state: lyrics, retry: model.retryLyrics, onSelect: dismissKeyboard)
-                        .reefRow()
-                }
-            }
-        }
-        .reefList()
-        .scrollDismissesKeyboard(.immediately)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The field stands beside what changes under it, so it keeps the keyboard when the page turns from tiles to results.
+        VStack(spacing: 0) {
             VStack(spacing: 0) {
-                SearchField(text: $model.query, focused: $fieldFocused, submit: submit, clear: clear)
-                if pinsScope {
+                if !isActive {
+                    RootHeader(title: "Search") {}
+                        .padding(.horizontal)
+                }
+                SearchField(text: $model.query, focused: $fieldFocused, isActive: isActive, submit: submit,
+                            clear: clear, cancel: cancel)
+                if isActive, pinsScope {
                     SearchScope(source: $model.source, filter: $model.filter, request: request, sources: sources,
-                                showsFilters: suggestionRequest == nil)
+                                showsFilters: suggestionRequest == nil && !request.query.isEmpty)
                 }
             }
-            .background(ReefTheme.canvas)
+            Group {
+                if isActive {
+                    List {
+                        results(suggestionRequest: suggestionRequest, recent: recent, typed: typed, request: request,
+                                state: state, sources: sources, server: server)
+                    }
+                    .reefList()
+                } else {
+                    ScrollView {
+                        discovery(sources)
+                    }
+                    .reefCanvas()
+                }
+            }
+            .scrollDismissesKeyboard(.immediately)
         }
+        .background(ReefTheme.canvas.ignoresSafeArea())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isActive)
         .navigationTitle("Search")
-        // The field is this page's header: a bar over it would only push the results down. Pages opened from here
-        // bring their own bar, with Back.
+        // The page brings its own header. Pages opened from here bring their own bar, with Back.
         .toolbarVisibility(.hidden, for: .navigationBar)
+        .onChange(of: fieldFocused) { _, isFocused in
+            if isFocused { isOpen = true }
+        }
         .task(id: entry.count) {
             // Once per entry, after the tab has appeared (the field can't take focus before it is on screen).
             guard !Task.isCancelled, let focuses = entry.takeFocus() else { return }
             fieldFocused = focuses
+            isOpen = focuses
         }
         .task(id: server) {
             await catalog.load(using: settings.api)
         }
+        .task(id: server) { home.recover(using: settings.api) }
         .task(id: SearchKey(request: request, submission: model.submission, server: server)) {
             await model.runSearch(request, using: settings.api)
         }
@@ -105,6 +92,89 @@ struct SearchView: View {
         }
         .task(id: suggestionRequest) {
             await model.loadSuggestions(suggestionRequest, using: settings.api)
+        }
+    }
+
+    @ViewBuilder
+    private func discovery(_ sources: [SourceInfo]) -> some View {
+        let feed = home.feed(on: settings.address)
+        let tiles = moods(feed.value)
+        if !tiles.isEmpty {
+            BrowseTiles(tiles: tiles)
+                .padding(.horizontal)
+                .padding(.vertical, ReefTheme.Gap.lg)
+        } else if feed.isPending {
+            ProgressView("Loading Categories")
+                .frame(maxWidth: .infinity)
+                .padding(.top, 64)
+                .accessibilityIdentifier("search.browse.loading")
+        } else {
+            ContentUnavailableView("Search Reef", systemImage: "magnifyingglass", description: Text(Self.hint(sources)))
+                .padding(.top, 48)
+        }
+    }
+
+    /// Home's mood and genre shelves.
+    private func moods(_ feed: HomeFeed?) -> [MoodTile] {
+        (feed?.shelves ?? []).flatMap { shelf -> [MoodTile] in
+            guard case .moods(let tiles) = shelf.content else { return [] }
+            return tiles
+        }
+    }
+
+    private static func hint(_ sources: [SourceInfo]) -> String {
+        "Find a song, an artist or words you remember"
+            + (sources.isEmpty ? "" : " on \(sources.map(\.name).formatted(.list(type: .or)))") + ", or paste a YouTube link."
+    }
+
+    @ViewBuilder
+    private func results(suggestionRequest: SuggestionRequest?, recent: [String], typed: String, request: SearchRequest,
+                         state: LoadState<SearchResults>, sources: [SourceInfo], server: ServerAddress) -> some View {
+        @Bindable var model = model
+        if let suggestionRequest {
+            if !recent.isEmpty {
+                RecentSearchesSection(entries: recent, showsClear: false, search: searchAgain,
+                                      remove: { history.remove($0, on: server) }, clear: {})
+                    .reefRow()
+            }
+            SuggestionSections(suggestions: model.suggestions(for: suggestionRequest),
+                               sourceName: sources.first { $0.key == suggestionRequest.source }?.name,
+                               search: searchAgain, fill: { model.query = $0 }, onSelect: dismissKeyboard)
+                .reefRow()
+        } else {
+            Section {
+                if !pinsScope {
+                    SearchScope(source: $model.source, filter: $model.filter, request: request, sources: sources)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                }
+                if !request.query.isEmpty, let source = sources.first(where: { $0.key == request.source }),
+                   source.catalogOnly {
+                    // A catalog source's songs aren't its own audio: say so where its songs are.
+                    Text("\(source.name) songs play as a matched recording from YouTube.")
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                        .accessibilityIdentifier("search.source.matched")
+                }
+            }
+            .reefRow()
+            if !recent.isEmpty {
+                RecentSearchesSection(entries: recent, showsClear: typed.isEmpty, search: searchAgain,
+                                      remove: { history.remove($0, on: server) },
+                                      clear: { history.clear(on: server) })
+                    .reefRow()
+            } else if state == .idle {
+                Text(Self.hint(sources))
+                    .font(.subheadline)
+                    .foregroundStyle(ReefTheme.muted)
+                    .reefRow()
+            }
+            SearchStateRow(state: state, query: request.query, retry: model.retry)
+            SearchResultsContent(state: state, onSelect: dismissKeyboard)
+                .reefRow()
+            if let lyrics = model.lyricsMatches(for: request, on: server) {
+                LyricsMatchesSection(state: lyrics, retry: model.retryLyrics, onSelect: dismissKeyboard)
+                    .reefRow()
+            }
         }
     }
 
@@ -133,6 +203,17 @@ struct SearchView: View {
         fieldFocused = false
     }
 
+    /// With the keyboard up over something typed, only the keyboard goes; otherwise the whole search, back to the tiles.
+    private func cancel() {
+        if fieldFocused, !model.query.isEmpty {
+            dismissKeyboard()
+        } else {
+            model.clear()
+            dismissKeyboard()
+            isOpen = false
+        }
+    }
+
     /// A new query, source, filter, submission or server cancels the running search and starts another.
     private struct SearchKey: Equatable {
         let request: SearchRequest
@@ -149,23 +230,29 @@ struct SearchView: View {
     }
 }
 
-/// The field, pinned over the list: never scrolled away. Clear empties it (and the results and suggestions) at once;
-/// Cancel, shown while the keyboard is up, only puts the keyboard away.
+/// The field, pinned over the page: never scrolled away. White with dark words until it is used, then dark, with Cancel
+/// beside it. Clear empties it (and the results and suggestions) at once.
 private struct SearchField: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    let isActive: Bool
     let submit: () -> Void
     let clear: () -> Void
+    let cancel: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: ReefTheme.Gap.sm) {
             HStack(spacing: ReefTheme.Gap.sm) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .font(isActive ? .callout : .title3.weight(.medium))
+                    .foregroundStyle(isActive ? AnyShapeStyle(ReefTheme.muted) : AnyShapeStyle(Color.black))
                     .accessibilityHidden(true)
                 TextField("Songs, artists, lyrics or a link", text: $text,
-                          prompt: .reefPrompt("Songs, artists, lyrics or a link"))
+                          prompt: Text("Songs, artists, lyrics or a link")
+                              .foregroundStyle(isActive ? ReefTheme.prompt : Color(white: 0.25)))
+                    .font(.callout)
+                    .foregroundStyle(.white)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -174,41 +261,33 @@ private struct SearchField: View {
                     .accessibilityAddTraits(.isSearchField)
                     .accessibilityIdentifier("search.field")
                 if !text.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill", action: clear)
+                    Button("Clear", systemImage: "xmark.circle", action: clear)
                         .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white)
                         .buttonStyle(.reefIcon)
                         .accessibilityIdentifier("search.clear")
                 }
             }
-            .padding(.leading, ReefTheme.Gap.lg)
-            .padding(.trailing, text.isEmpty ? ReefTheme.Gap.lg : ReefTheme.Gap.xs)
-            .frame(minHeight: ReefTheme.minTap + 4)
-            .reefSurface(radius: ReefTheme.Radius.control)
+            .padding(.leading, ReefTheme.Gap.md)
+            .padding(.trailing, text.isEmpty ? ReefTheme.Gap.md : 0)
+            .frame(minHeight: isActive ? ReefTheme.minTap : 48)
+            .background(isActive ? AnyShapeStyle(ReefTheme.fill) : AnyShapeStyle(Color.white),
+                        in: RoundedRectangle(cornerRadius: ReefTheme.Radius.control, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { focused.wrappedValue = true }
-            if focused.wrappedValue {
-                Button {
-                    focused.wrappedValue = false
-                } label: {
-                    // At accessibility sizes the word would squeeze the field: the keyboard symbol instead.
-                    if typeSize.isAccessibilitySize {
-                        Label("Cancel", systemImage: "keyboard.chevron.compact.down")
-                            .labelStyle(.iconOnly)
-                    } else {
-                        Text("Cancel")
-                    }
-                }
-                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
-                .accessibilityLabel("Cancel")
-                .accessibilityHint("Puts the keyboard away")
-                .accessibilityIdentifier("search.cancel")
+            if isActive {
+                Button("Cancel", action: cancel)
+                    .buttonStyle(OutlinePillButtonStyle())
+                    .accessibilityHint(focused.wrappedValue && !text.isEmpty ? "Puts the keyboard away"
+                                       : "Leaves the search")
+                    .accessibilityIdentifier("search.cancel")
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         // Like the system search bar, the field stops growing at the largest sizes; the list under it keeps them.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal)
-        .padding(.vertical, ReefTheme.Gap.sm)
+        .padding(.vertical, isActive ? ReefTheme.Gap.sm : ReefTheme.Gap.xs)
     }
 }
 
@@ -226,7 +305,7 @@ private struct SearchScope: View {
     var body: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
+            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.sm))
         layout {
             SourcePicker(selection: $source, current: request.source, sources: sources)
                 .padding(.leading)
@@ -240,7 +319,7 @@ private struct SearchScope: View {
     }
 }
 
-/// What the typed text suggests: a row of completions to search, then songs (playing them), artists, public
+/// What the typed text suggests: completions to search (or to take into the field), then songs (playing them), artists, public
 /// YouTube Music playlists and the listener's saved playlists (opening their pages), at most three of each. Each row
 /// keeps its own context menu; a tap puts the keyboard away first.
 private struct SuggestionSections: View {
@@ -248,28 +327,46 @@ private struct SuggestionSections: View {
     /// The source the songs come from.
     let sourceName: String?
     let search: (String) -> Void
+    /// Puts a completion in the field to go on typing from.
+    let fill: (String) -> Void
     let onSelect: () -> Void
 
     var body: some View {
         let found = suggestions ?? SearchSuggestions()
         if !found.queries.isEmpty {
-            // One row of completions, so the songs under it stay above the keyboard.
             Section {
-                ScrollView(.horizontal) {
-                    HStack(spacing: ReefTheme.Gap.sm) {
-                        ForEach(found.queries, id: \.self) { text in
-                            ChipButton(title: text, systemImage: "magnifyingglass", isSelected: false) {
-                                search(text)
+                ForEach(found.queries, id: \.self) { text in
+                    HStack(spacing: 0) {
+                        Button {
+                            search(text)
+                        } label: {
+                            HStack(spacing: ReefTheme.Gap.md) {
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(.white)
+                                    .frame(width: 24)
+                                    .accessibilityHidden(true)
+                                Text(text)
+                                    .font(.callout)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
                             }
-                            .accessibilityHint("Searches for this")
-                            .accessibilityIdentifier("search.suggestion.query")
+                            .frame(minHeight: 40)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Searches for this")
+                        .accessibilityIdentifier("search.suggestion.query")
+                        Button("Use “\(text)”", systemImage: "arrow.up.left") { fill(text) }
+                            .labelStyle(.iconOnly)
+                            .font(.callout)
+                            .foregroundStyle(ReefTheme.muted)
+                            .buttonStyle(.reefIcon)
+                            .accessibilityHint("Puts it in the field, to go on typing")
+                            .accessibilityIdentifier("search.suggestion.fill")
                     }
+                    .padding(.trailing, -ReefTheme.Gap.md)
+                    .padding(.vertical, -ReefTheme.Gap.sm)
                 }
-                .scrollIndicators(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Suggested searches")
             }
         }
         if !found.songs.isEmpty {
@@ -349,11 +446,12 @@ private struct RecentSearchesSection: View {
                     } label: {
                         Label {
                             Text(text)
+                                .font(.callout)
                                 .foregroundStyle(.primary)
                                 .lineLimit(2)
                         } icon: {
                             Image(systemName: "clock.arrow.circlepath")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ReefTheme.muted)
                         }
                         .frame(maxWidth: .infinity, minHeight: ReefTheme.minTap, alignment: .leading)
                         .contentShape(Rectangle())
@@ -377,14 +475,14 @@ private struct RecentSearchesSection: View {
             }
         } header: {
             HStack {
-                ListHeading("Recent Searches")
+                ListHeading("Recent searches")
                     .accessibilityIdentifier("search.recent")
                 Spacer(minLength: ReefTheme.Gap.sm)
                 if showsClear {
                     Button("Clear", action: clear)
-                        .font(.subheadline)
+                        .font(.footnote.bold())
                         .frame(minHeight: ReefTheme.minTap)
-                        .foregroundStyle(ReefTheme.accent)
+                        .foregroundStyle(ReefTheme.muted)
                         .accessibilityLabel("Clear recent searches")
                         .accessibilityIdentifier("search.recent.clear")
                 }
@@ -398,7 +496,7 @@ private struct SavedPlaylistRow: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(ServerSettings.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 48
     let playlist: PlaylistSummary
     let onSelect: () -> Void
 
@@ -416,19 +514,14 @@ private struct SavedPlaylistRow: View {
                 .frame(width: side, height: side)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.name)
+                        .font(.callout)
                         .foregroundStyle(.primary)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    Text(playlist.count == 1 ? "1 song" : "\(playlist.count) songs")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text("Playlist · \(playlist.count == 1 ? "1 song" : "\(playlist.count) songs")")
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
                 }
                 Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize {
-                    Image(systemName: "chevron.forward")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
             }
             .contentShape(Rectangle())
         }
@@ -486,7 +579,7 @@ private struct LyricsMatchesSection: View {
     }
 
     private var header: some View {
-        ListHeading("Lyrics Matches")
+        ListHeading("Found in the lyrics")
             .accessibilityIdentifier("search.lyrics")
     }
 }
@@ -499,7 +592,7 @@ private struct SourcePicker: View {
     @Binding var selection: String?
     let current: String?
     let sources: [SourceInfo]
-    @ScaledMetric(relativeTo: .subheadline) private var logoSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .subheadline) private var logoSize: CGFloat = 20
 
     var body: some View {
         let source = sources.first { $0.key == current }
@@ -519,9 +612,12 @@ private struct SourcePicker: View {
                     .pickerStyle(.inline)
                 } label: {
                     label(source, isButton: true)
-                        .padding(.horizontal, 10)
+                        .padding(.leading, 6)
+                        .padding(.trailing, ReefTheme.Gap.md)
+                        .frame(minHeight: 32)
+                        .background(ReefTheme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(ReefTheme.chipEdge, lineWidth: 1))
                         .frame(minHeight: ReefTheme.minTap)
-                        .reefSurface(radius: ReefTheme.Radius.cover)
                         .contentShape(Rectangle())
                 }
                 .menuOrder(.fixed)
@@ -542,12 +638,12 @@ private struct SourcePicker: View {
     }
 
     private func label(_ source: SourceInfo?, isButton: Bool) -> some View {
-        HStack(spacing: ReefTheme.Gap.sm) {
+        HStack(spacing: 6) {
             if let source {
                 SourceLogo(key: source.key, size: min(logoSize, 40))
             }
             Text(source?.name ?? "Choose a source")
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
             if isButton {
@@ -593,18 +689,13 @@ private struct FilterBar: View {
 private struct SearchStateRow: View {
     let state: LoadState<SearchResults>
     let query: String
-    /// The picked source's name, when there are others to pick.
-    let source: String?
     let retry: () -> Void
 
     var body: some View {
         Group {
             switch state {
             case .idle:
-                let hint = source.map { " Tap \($0) under the search field to change where Reef looks." } ?? ""
-                ContentUnavailableView("Search Reef", systemImage: "magnifyingglass",
-                                       description: Text("Find a song, an artist or words you remember, or paste a "
-                                                         + "YouTube link.\(hint)"))
+                EmptyView()
             case .loading:
                 ProgressView("Searching")
                     .frame(maxWidth: .infinity)
@@ -617,7 +708,6 @@ private struct SearchStateRow: View {
                 EmptyView()
             }
         }
-        .listRowSeparator(.hidden)
         .reefRow()
     }
 }
@@ -665,7 +755,7 @@ private struct AllResultsSections: View {
                 .foregroundStyle(.secondary)
         }
         if let top = results.top {
-            Section(heading: "Top Result") {
+            Section(heading: "Top result") {
                 if let track = top.track {
                     TrackRow(queue: [track], index: 0, onSelect: onSelect, adaptsToAccessibilityText: true)
                 } else {

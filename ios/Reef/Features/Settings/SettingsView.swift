@@ -1,13 +1,6 @@
 import SwiftUI
 
-/// How Settings is shown: its own tab, or a sheet over the app (the gear on each page) with a Done button.
-enum SettingsPresentation {
-    case tab
-    case sheet
-}
-
-/// Settings: the server address and its status. The tab and the sheet are the same
-/// screen over the same settings.
+/// Settings, a sheet over any page: the server's address and its status, in flat sections under bold headings.
 struct SettingsView: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(SourceCatalog.self) private var catalog
@@ -15,44 +8,34 @@ struct SettingsView: View {
     @State private var model = ConnectionModel()
     /// Stops playback and forgets the old server's library (the app's `serverDidChange`).
     let onServerChange: () -> Void
-    var presentation = SettingsPresentation.sheet
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Server address", text: $model.draft, prompt: .reefPrompt("Server address"))
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("server.address")
-                    Button("Save and Check", action: save)
-                } header: {
-                    Text("Server")
-                } footer: {
-                    if let message = model.validationMessage {
-                        Text(message)
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("Reef's address on your tailnet. Changing it stops playback.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
+                    server
+                    Rectangle()
+                        .fill(ReefTheme.outline)
+                        .frame(height: 1)
+                        .padding(.horizontal, -ReefTheme.Gap.lg)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: ReefTheme.Gap.lg) {
+                        SectionTitle("Status")
+                        HealthStatusView(state: model.health)
                     }
                 }
-                .reefFormRow()
-                Section("Status") {
-                    HealthStatusView(state: model.health)
-                }
-                .reefFormRow()
+                .padding(.horizontal)
+                .padding(.vertical, ReefTheme.Gap.lg)
             }
+            .scrollDismissesKeyboard(.interactively)
             .reefCanvas()
             .navigationTitle("Settings")
-            .toolbarTitleDisplayMode(presentation == .sheet ? .inline : .inlineLarge)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if presentation == .sheet {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                            .accessibilityIdentifier("settings.done")
-                    }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done", systemImage: "chevron.down") { dismiss() }
+                        .tint(.white)
+                        .accessibilityIdentifier("settings.done")
                 }
             }
             .task {
@@ -61,6 +44,39 @@ struct SettingsView: View {
             .task(id: settings.address) {
                 await catalog.load(using: settings.api)
             }
+        }
+    }
+
+    private var server: some View {
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.lg) {
+            SectionTitle("Server")
+            VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
+                Text("Server address")
+                    .font(.callout)
+                TextField("Server address", text: $model.draft, prompt: .reefPrompt("Server address"))
+                    .font(.callout)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .padding(.horizontal, ReefTheme.Gap.md)
+                    .frame(minHeight: ReefTheme.minTap)
+                    .reefSurface(ReefTheme.fill, radius: ReefTheme.Radius.control)
+                    .accessibilityIdentifier("server.address")
+                if let message = model.validationMessage {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.accent)
+                } else {
+                    Text("Reef's address on your tailnet. Changing it stops playback.")
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                }
+            }
+            Button("Save and Check", action: save)
+                .buttonStyle(OutlinePillButtonStyle())
         }
     }
 

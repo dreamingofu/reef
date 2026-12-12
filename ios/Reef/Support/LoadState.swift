@@ -13,6 +13,9 @@ extension LoadState {
     }
 
     var isLoaded: Bool { value != nil }
+
+    /// Its answer is still to come.
+    var isPending: Bool { self == .idle || self == .loading }
 }
 
 /// Writes the server confirmed while reads of the same list were on their way. Such a read's snapshot may predate

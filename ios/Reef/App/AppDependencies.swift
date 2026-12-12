@@ -28,9 +28,10 @@ final class AppDependencies {
         let artworkChoices: ArtworkDiskCache?
         #if DEBUG
         if configuration.usesFixtures {
-            let fixtures = FixtureTransport(server: FixtureServer(failNextDelete: configuration.fixtureDeleteFails))
+            let fixtures = FixtureTransport(server: FixtureServer(failNextDelete: configuration.fixtureDeleteFails,
+                                                                  homeDelay: configuration.fixtureSlowHome ? .seconds(6) : nil))
             transport = configuration.fixtureSpotifyArtwork ? SpotifyArtworkFixtureTransport(base: fixtures) : fixtures
-            engine = SimulatedMediaEngine()
+            engine = SimulatedMediaEngine(songSeconds: configuration.fixtureRunningClock ? 30 : nil)
             defaults = Self.fixtureDefaults()
             sessions = Self.fixtureSessions(keep: configuration.keepsFixtureSession)
             artworkDisk = nil

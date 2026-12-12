@@ -193,6 +193,91 @@ struct SearchAndPageTests {
         #expect(model.feed(on: api.server).value?.stale == true)
     }
 
+    /// Home, Search's tiles and a pull to refresh can all ask at once: the server is asked once, and all get the answer.
+    @Test func askingForHomeWhileItIsOnItsWaySharesTheOneRequest() async {
+        let model = HomeModel()
+        let api = gatedAPI
+        let first = Task { await model.load(using: api) }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.load(using: api) }
+        #expect(!(await gated.waitForRequests(2, timeout: .milliseconds(100))))
+        while gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#) {}
+        await first.value
+        await second.value
+        #expect(model.feed(on: host).isLoaded)
+        // Answered: the next one asks again.
+        let third = Task { await model.load(using: api) }
+        #expect(await gated.waitForRequests(1))
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"stale":true,"shelves":[]}"#))
+        await third.value
+        #expect(model.feed(on: host).value?.stale == true)
+    }
+
+    /// The page that asked went away before the answer: the answer still counts.
+    @Test func aPageThatLeavesDoesNotDropHomesAnswer() async {
+        let model = HomeModel()
+        let api = gatedAPI
+        let load = Task { await model.load(using: api) }
+        #expect(await gated.waitForRequests(1))
+        load.cancel()
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#))
+        await load.value
+        #expect(model.feed(on: host).isLoaded)
+    }
+
+    /// Another server while the first still owes its answer: both are asked, only the new one counts, and going back
+    /// asks again.
+    @Test func homesAnswerFromTheOldServerNeverShows() async {
+        let other = ServerAddress("https://h.test")!
+        let model = HomeModel()
+        let old = Task { await model.load(using: gatedAPI) }
+        #expect(await gated.waitForRequests(1))
+        let new = Task { await model.load(using: ReefAPI(server: other, transport: gated)) }
+        #expect(await gated.waitForRequests(2))
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#))
+        await old.value
+        #expect(model.feed(on: other) == .loading)
+        #expect(gated.succeed(host: "h.test", path: "/api/home", body: #"{"stale":true,"shelves":[]}"#))
+        await new.value
+        #expect(model.feed(on: other).value?.stale == true)
+        #expect(model.feed(on: host) == .loading)
+    }
+
+    /// Nobody's page owns the app's load. A return to Home asks at once, even while a filling server is given time;
+    /// Search asks again only after a failure.
+    @Test func everyTabSharesOneLoadAndAReturnAsksAgain() async {
+        let model = HomeModel()
+        let api = gatedAPI
+        func requests(_ count: Int) async -> Bool {
+            _ = await gated.waitForRequests(1, timeout: .milliseconds(100))
+            return gated.requests.count == count
+        }
+        func answered(_ body: String) async {
+            #expect(gated.succeed(host: "g.test", path: "/api/home", body: body))
+            while model.feed(on: host).isPending { await Task.yield() }
+        }
+        model.refresh(using: api)
+        model.refresh(using: api)
+        model.recover(using: api)
+        #expect(await requests(1))
+        await answered(#"{"stale":true,"shelves":[]}"#)
+        model.recover(using: api)
+        #expect(await requests(1), "Search has what there is")
+        model.refresh(using: api)
+        #expect(await requests(2), "without waiting for the next pause")
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#))
+
+        let failing = HomeModel()
+        failing.refresh(using: api)
+        #expect(await requests(3))
+        #expect(gated.fail(host: "g.test", path: "/api/home"))
+        while failing.feed(on: host).isPending { await Task.yield() }
+        failing.recover(using: api)
+        #expect(await requests(4))
+        #expect(failing.feed(on: host) == .loading)
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#))
+    }
+
     @Test func onlyTheLatestMixTapPlays() async {
         let model = HomeModel()
         let api = gatedAPI

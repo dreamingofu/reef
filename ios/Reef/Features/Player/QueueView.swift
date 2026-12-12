@@ -1,22 +1,26 @@
 import SwiftUI
 
-/// The play queue: the current row, what comes next (reorderable) and what already played. Each row is one
-/// occurrence, so a song queued twice is two rows; tapping a row plays it, swiping removes it.
+/// The play queue, as a sheet over the player that grows to the whole screen: the current song with Play, what comes
+/// next (reorderable) and what already played, with Shuffle and Repeat along the foot. Each row is one occurrence, so a
+/// song queued twice is two rows; tapping a row plays it, swiping removes it, holding one moves it.
 struct QueueView: View {
     @Environment(PlaybackController.self) private var playback
+    @Environment(\.dismiss) private var dismiss
+    @State private var editMode = EditMode.inactive
+    @State private var detent = PresentationDetent.fraction(0.62)
 
     var body: some View {
         let queue = playback.queueState
         List {
             if let current = queue.current {
-                Section(heading: "Now Playing") {
+                HStack(spacing: 0) {
                     QueueRow(entry: current, place: .current)
-                        .reefRow()
-                        .listRowSeparator(.hidden)
                         .accessibilityIdentifier("queue.current")
-                        .swipeActions {
-                            removeButton(current)
-                        }
+                    PlayDisc(side: 32, identifier: "queue.playPause")
+                }
+                .queueRow()
+                .swipeActions {
+                    removeButton(current)
                 }
             }
             Section {
@@ -27,7 +31,7 @@ struct QueueView: View {
                         QueueRow(entry: entry, place: .upcoming)
                     }
                     .buttonStyle(.plain)
-                    .reefRow()
+                    .queueRow()
                     .accessibilityIdentifier("queue.upcoming.\(offset)")
                     .accessibilityHint("Plays this song")
                 }
@@ -37,13 +41,16 @@ struct QueueView: View {
                 .onMove { offsets, destination in
                     playback.moveUpcoming(fromOffsets: offsets, toOffset: destination)
                 }
-            } header: {
-                ListHeading("Up Next", detail: Self.songs(queue.upcoming.count))
-            } footer: {
-                if queue.upcoming.isEmpty {
+                if queue.upcoming.isEmpty, queue.current != nil {
                     Text(queue.repeatMode == .all ? "The queue starts over after this song." : "Nothing after this song.")
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                        .queueRow()
                 }
+            } header: {
+                QueueHeading(title: "Next up", detail: Self.songs(queue.upcoming.count))
             }
+            .listSectionSeparator(.hidden)
             if !queue.history.isEmpty {
                 Section {
                     ForEach(Array(queue.history.enumerated()), id: \.element.id) { offset, entry in
@@ -53,7 +60,7 @@ struct QueueView: View {
                             QueueRow(entry: entry, place: .played)
                         }
                         .buttonStyle(.plain)
-                        .reefRow()
+                        .queueRow()
                         .accessibilityIdentifier("queue.history.\(offset)")
                         .accessibilityHint("Plays this song")
                     }
@@ -61,24 +68,78 @@ struct QueueView: View {
                         remove(offsets, from: Array(queue.history))
                     }
                 } header: {
-                    ListHeading("Played", detail: Self.songs(queue.history.count))
+                    QueueHeading(title: "Played", detail: Self.songs(queue.history.count))
                 }
+                .listSectionSeparator(.hidden)
             }
         }
+        .listStyle(.plain)
+        .listSectionSpacing(ReefTheme.Gap.sm)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 0)
+        .environment(\.editMode, $editMode)
+        .scrollContentBackground(.hidden)
         .overlay {
             if queue.entries.isEmpty {
                 ContentUnavailableView("Queue Is Empty", systemImage: "list.bullet",
                                        description: Text("Play a song, or add songs with Play Next or Add to Queue."))
             }
         }
-        .reefList()
-        .navigationTitle("Queue")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !queue.upcoming.isEmpty {
-                EditButton()
-            }
+        .safeAreaInset(edge: .top, spacing: 0) { header(canEdit: !queue.upcoming.isEmpty) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .presentationDetents([.fraction(0.62), .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(ReefTheme.sheet)
+        .onChange(of: queue.upcoming.isEmpty) { _, isEmpty in
+            if isEmpty { editMode = .inactive }
         }
+    }
+
+    private func header(canEdit: Bool) -> some View {
+        HStack(spacing: 0) {
+            Text("Queue")
+                .font(.headline.bold())
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if canEdit {
+                Button(editMode.isEditing ? "Done" : "Edit") {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
+                        // Room for the handles and the rows they move between.
+                        if editMode.isEditing { detent = .large }
+                    }
+                }
+                .font(.footnote.bold())
+                .foregroundStyle(.white)
+                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("queue.edit")
+            }
+            Button("Close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .buttonStyle(.reefIcon)
+                .accessibilityIdentifier("queue.close")
+        }
+        .padding(.leading)
+        .padding(.trailing, ReefTheme.Gap.xs)
+        .padding(.top, ReefTheme.Gap.lg)
+        .background(ReefTheme.sheet)
+    }
+
+    /// The two modes that shape what comes next, as tiles.
+    private var footer: some View {
+        HStack(spacing: ReefTheme.Gap.sm) {
+            ShuffleButton(identifier: "queue.shuffle")
+                .buttonStyle(QueueModeStyle())
+            RepeatButton(identifier: "queue.repeat")
+                .buttonStyle(QueueModeStyle())
+        }
+        .disabled(playback.currentTrack == nil)
+        .padding(.horizontal)
+        .padding(.vertical, ReefTheme.Gap.sm)
+        .background(ReefTheme.sheet)
     }
 
     /// How many, or nothing to say for none.
@@ -99,15 +160,72 @@ struct QueueView: View {
     }
 }
 
-/// One queue row: art, title and artist (a placeholder says it is matched when played). The song that plays stands on
-/// a surface with a red title and a speaker; played ones step back. While the queue is edited the art shrinks, so a
-/// long title keeps its width beside the system's delete and reorder controls. At accessibility text sizes the art
-/// stays small and the text gets the full width, without line limits.
+private extension View {
+    func queueRow() -> some View {
+        listRowBackground(ReefTheme.sheet)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowSeparator(.hidden)
+    }
+}
+
+/// A part of the queue: its name, and how many songs it holds.
+private struct QueueHeading: View {
+    let title: String
+    let detail: String?
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.footnote.bold())
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(ReefTheme.prompt)
+            }
+        }
+        .textCase(nil)
+        .padding(.vertical, ReefTheme.Gap.sm)
+        .padding(.horizontal)
+        .listRowInsets(EdgeInsets())
+        .background(ReefTheme.sheet)
+    }
+}
+
+/// An icon over its name on a matte tile, sharing the row.
+private struct QueueModeStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(StackedLabelStyle())
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(ReefTheme.fill, in: RoundedRectangle(cornerRadius: ReefTheme.Radius.control, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+
+    private struct StackedLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack(spacing: 4) {
+                configuration.icon
+                    .font(.body.weight(.semibold))
+                configuration.title
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.bottom, 4)
+        }
+    }
+}
+
+/// One queue row: art, title and artist (a placeholder says it is matched when played). The song that plays has a red
+/// title after its moving bars; played ones step back. An upcoming row shows the handle it is held and moved by. While
+/// the queue is edited the art shrinks, so a long title keeps its width beside the system's own controls. At
+/// accessibility text sizes the art stays small and the text gets the full width, without line limits.
 struct QueueRow: View {
     enum Place {
         case current, upcoming, played
     }
-
 
     @Environment(ServerSettings.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -121,31 +239,28 @@ struct QueueRow: View {
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        artwork(side: 44)
-                        Spacer(minLength: 0)
-                        nowPlayingMark
-                    }
+                    artwork(side: 44)
                     title(lineLimit: nil)
                     subtitleText(lineLimit: nil)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 12) {
                     artwork(side: isEditing ? artSide * 0.75 : artSide)
                     VStack(alignment: .leading, spacing: 2) {
-                        title(lineLimit: 2)
+                        title(lineLimit: 1)
                         subtitleText(lineLimit: 1)
                     }
                     Spacer(minLength: 0)
-                    nowPlayingMark
+                    if place == .upcoming, !isEditing {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.body)
+                            .foregroundStyle(ReefTheme.muted)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
-        .padding(isCurrent ? ReefTheme.Gap.sm : 0)
-        .background(isCurrent ? ReefTheme.surface : .clear,
-                    in: RoundedRectangle(cornerRadius: ReefTheme.Radius.control, style: .continuous))
-        // The surface reaches out, so the current song's art and text line up with the rows under it.
-        .padding(.horizontal, isCurrent ? -ReefTheme.Gap.sm : 0)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .spotifyArtworkAccessibility(artworkMatch)
@@ -162,13 +277,18 @@ struct QueueRow: View {
     }
 
     private func title(lineLimit: Int?) -> some View {
-        Text(entry.track.title.isEmpty ? "Untitled" : entry.track.title)
-            .fontWeight(.medium)
-            .foregroundStyle(isCurrent ? AnyShapeStyle(ReefTheme.accent)
-                             : entry.track.isPlaceholder || place == .played ? AnyShapeStyle(.secondary)
-                             : AnyShapeStyle(.primary))
-            .lineLimit(lineLimit)
-            .fixedSize(horizontal: false, vertical: lineLimit == nil)
+        HStack(spacing: 6) {
+            if isCurrent {
+                PlayingMark()
+            }
+            Text(entry.track.title.isEmpty ? "Untitled" : entry.track.title)
+                .font(.callout)
+                .foregroundStyle(isCurrent ? AnyShapeStyle(ReefTheme.accent)
+                                 : entry.track.isPlaceholder || place == .played ? AnyShapeStyle(.secondary)
+                                 : AnyShapeStyle(.primary))
+                .lineLimit(lineLimit)
+                .fixedSize(horizontal: false, vertical: lineLimit == nil)
+        }
     }
 
     private func subtitleText(lineLimit: Int?) -> some View {
@@ -177,19 +297,10 @@ struct QueueRow: View {
                 SpotifyGlyph()
             }
             Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.footnote)
+                .foregroundStyle(ReefTheme.muted)
                 .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: lineLimit == nil)
-        }
-    }
-
-    @ViewBuilder
-    private var nowPlayingMark: some View {
-        if isCurrent {
-            Image(systemName: "speaker.wave.2.fill")
-                .foregroundStyle(.tint)
-                .accessibilityLabel("Now playing")
         }
     }
 

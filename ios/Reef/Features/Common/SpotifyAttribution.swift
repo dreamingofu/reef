@@ -37,8 +37,8 @@ struct SpotifyArtworkLink: View {
                     .accessibilityHidden(true)
             }
             .font(.footnote)
-            // A plain grey, not the link tint at secondary strength (too faint on the grey canvas).
-            .foregroundStyle(Color.secondary)
+            // White stepped back, readable on charcoal and on a page in its cover's colour alike.
+            .foregroundStyle(.white.opacity(0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

@@ -81,13 +81,15 @@ extension View {
 
 /// The app-wide stores' write errors (likes, playlists, keeps) as one alert; dismissing it clears them.
 struct StoreAlerts: ViewModifier {
+    /// Nothing covers this page; under a sheet the message is the sheet's to show.
+    let isFrontmost: Bool
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistStore.self) private var playlists
     @Environment(KeepJobsModel.self) private var jobs
 
     func body(content: Content) -> some View {
         content.errorAlert(Binding(
-            get: { library.message ?? playlists.message ?? jobs.message },
+            get: { isFrontmost ? library.message ?? playlists.message ?? jobs.message : nil },
             set: { _ in
                 library.message = nil
                 playlists.message = nil
@@ -98,7 +100,7 @@ struct StoreAlerts: ViewModifier {
 }
 
 extension View {
-    func storeAlerts() -> some View {
-        modifier(StoreAlerts())
+    func storeAlerts(isFrontmost: Bool = true) -> some View {
+        modifier(StoreAlerts(isFrontmost: isFrontmost))
     }
 }

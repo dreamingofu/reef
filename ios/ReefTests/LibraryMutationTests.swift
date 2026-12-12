@@ -191,7 +191,15 @@ struct LibraryMutationTests {
         #expect(await store.create(named: "Night", using: api) == nil)
         #expect(server.writes.count == 1)
         #expect(store.summaries(on: here).value?.contains { $0.name == "Night" } == true)
-        #expect(store.message?.contains("Couldn't create") == true)
+        #expect(store.message?.contains("may have been created") == true, "or a second one gets made")
+    }
+
+    @Test func aRefusedCreateSaysOnlyThatItFailed() async {
+        let store = await loadedStore()
+        #expect(await store.create(named: "Refused", using: api) == nil)
+        #expect(store.message?.contains("Couldn't create “Refused”") == true)
+        #expect(store.message?.contains("may have been") == false)
+        #expect(!store.isCreating)
     }
 
     @Test func oneWriteAtATimePerPlaylist() async {

@@ -36,7 +36,7 @@ final class CatalogSourceUITests: XCTestCase {
     @MainActor
     func testADirectSourceSongHasNoMatchedLabel() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let row = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -63,7 +63,7 @@ final class CatalogSourceUITests: XCTestCase {
     /// Search "fixture" on Spotify, checking the picker and the note over its songs say the audio is matched.
     @MainActor
     private func pickSpotify(_ app: XCUIApplication) {
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let picker = app.buttons["search.source"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))

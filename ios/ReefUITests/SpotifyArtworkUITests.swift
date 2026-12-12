@@ -18,7 +18,7 @@ final class SpotifyArtworkUITests: XCTestCase {
     @MainActor
     func testSpotifyArtShowsWithItsAttributionAndTheCoverStaysOtherwise() throws {
         let app = launch(spotify: true)
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
 
         // A match: Spotify's image, said in the row's VoiceOver value.
@@ -57,11 +57,12 @@ final class SpotifyArtworkUITests: XCTestCase {
 
         // The artist page: the same photo, credited to nobody else.
         artistRow.tap()
-        XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
         RunLoop.current.run(until: .now.addingTimeInterval(1))
         XCTAssertFalse(app.descendants(matching: .any)["artwork.spotifyLink"].exists)
         let name = app.staticTexts["page.title"].frame
-        XCTAssertEqual(hue(atScreen: CGPoint(x: name.minX - 80, y: name.midY), in: app), .other)
+        // The portrait fills the width behind the name.
+        XCTAssertEqual(hue(atScreen: CGPoint(x: name.midX, y: name.minY - 60), in: app), .other)
         attach(app, "artist")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -90,7 +91,7 @@ final class SpotifyArtworkUITests: XCTestCase {
     @MainActor
     func testAServerWithoutSpotifyArtworkKeepsEveryCover() throws {
         let app = launch(spotify: false)
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
@@ -189,7 +190,8 @@ final class SpotifyArtworkUITests: XCTestCase {
                 distance = -min(step, frame.maxY - area.maxY + 24)
             }
             let origin = app.coordinate(withNormalizedOffset: .zero)
-            let x = area.maxX - 12
+            // In the page's leading margin: at the trailing edge a long page's scroll bar takes the drag and scrubs.
+            let x = area.minX + 24
             origin.withOffset(CGVector(dx: x, dy: area.midY - distance / 2))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: area.midY + distance / 2)),
                        withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -203,7 +205,7 @@ final class SpotifyArtworkUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         var top = bar.exists ? bar.frame.maxY : window.minY + 60
         // Search pins its field, source and filter over the results.
-        for id in ["search.field", "search.source", "search.filters"] {
+        for id in ["search.field", "search.source", "search.filters", "home.filter.all", "library.category.songs"] {
             let pinned = app.descendants(matching: .any)[id].firstMatch
             if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
         }

@@ -1,66 +1,137 @@
 import SwiftUI
 
+/// The kinds of shelves Home holds, as filters. Only those the server sent are offered.
+enum HomeFilter: String, CaseIterable, Identifiable {
+    case all, songs, mixes, artists, albums, moods
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .songs: "Songs"
+        case .mixes: "Mixes"
+        case .artists: "Artists"
+        case .albums: "Albums & Playlists"
+        case .moods: "Moods"
+        }
+    }
+
+    func holds(_ shelf: HomeShelf) -> Bool {
+        switch (self, shelf.content) {
+        case (.all, _), (.songs, .tracks), (.mixes, .seeds), (.artists, .artists), (.albums, .cards), (.moods, .moods):
+            true
+        default:
+            false
+        }
+    }
+
+    /// All, then every kind `feed` has a shelf of.
+    static func available(in feed: HomeFeed?) -> [HomeFilter] {
+        let shelves = feed?.shelves ?? []
+        return allCases.filter { filter in filter == .all || shelves.contains(where: filter.holds) }
+    }
+}
+
+/// Music first: the pinned row of Reef's initial, the filters and Search, then the server's shelves, covers leading.
 struct HomeView: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(\.openSearch) private var openSearch
-    @State private var model = HomeModel()
+    @Bindable var model: HomeModel
+    @State private var picked = HomeFilter.all
 
     var body: some View {
-        ScrollView {
-            // One lazy stack for the header and the shelves: a lazy stack nested in another stack can measure a
-            // sideways shelf as empty.
-            LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                // Tight, so the song that plays, every shortcut and the first covers with their captions share the
-                // first screen.
-                VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
-                    SearchPillButton(prompt: "Search songs, artists, lyrics or a link", action: openSearch)
-                        .accessibilityLabel("Search")
-                        .accessibilityHint("Opens Search")
-                        .accessibilityIdentifier("home.search")
-                    ContinueListeningCard()
-                    HomeShortcuts(feed: model.feed(on: settings.address).value)
+        let feed = model.feed(on: settings.address)
+        let filters = HomeFilter.available(in: feed.value)
+        // A kind the server no longer sends (or another server's) shows everything again.
+        let filter = filters.contains(picked) ? picked : .all
+        ScrollViewReader { proxy in
+            ScrollView {
+                // One lazy stack for the shelves: a lazy stack nested in another stack can measure a sideways shelf as
+                // empty.
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    shelves(feed, filter: filter)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, -ReefTheme.Gap.xs)
-                feed
+                .id("home.top")
+                .padding(.top, ReefTheme.Gap.sm)
+                .padding(.bottom, ReefTheme.Gap.lg)
+                // Home shows Spotify art without the Spotify mark beside it (VoiceOver and the menus still say it).
+                .environment(\.showsSpotifyGlyph, false)
             }
-            .padding(.top, ReefTheme.Gap.xs)
-            .padding(.bottom, ReefTheme.Gap.sm)
-            // Home shows Spotify art without the Spotify mark beside it (VoiceOver and the menus still say it).
-            .environment(\.showsSpotifyGlyph, false)
+            .scrollIndicators(.hidden)
+            .refreshable(action: reload)
+            .onChange(of: filter) { proxy.scrollTo("home.top", anchor: .top) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header(filters, selected: filter)
         }
         .reefCanvas()
         .navigationTitle("Home")
-        .toolbarTitleDisplayMode(.inlineLarge)
-        .refreshable(action: reload)
-        .task(id: settings.address) {
-            await model.loadUntilReady(using: settings.api)
-        }
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        // Fresh on every return; the load itself is the model's, so it goes on when the page is left.
+        .onAppear { model.refresh(using: settings.api) }
         .errorAlert($model.message)
     }
 
-    /// The server's shelves under the header, shortcuts and current track (which never wait for them).
+    private func header(_ filters: [HomeFilter], selected: HomeFilter) -> some View {
+        HStack(spacing: ReefTheme.Gap.xs) {
+            ReefInitialButton()
+                .padding(.leading)
+            ScrollView(.horizontal) {
+                HStack(spacing: ReefTheme.Gap.sm) {
+                    ForEach(filters) { filter in
+                        ChipButton(title: filter.title, isSelected: filter == selected) {
+                            picked = filter
+                        }
+                        .accessibilityIdentifier("home.filter.\(filter.rawValue)")
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            Button("Search", systemImage: "magnifyingglass", action: openSearch)
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .buttonStyle(.reefIcon)
+                .accessibilityHint("Opens Search, ready to type")
+                .accessibilityIdentifier("home.search")
+                .padding(.trailing, 6)
+        }
+        .padding(.vertical, ReefTheme.Gap.xs)
+        .background(ReefTheme.canvas)
+    }
+
+    /// The server's shelves. The shortcuts come after the first two (or alone, while there are none).
     @ViewBuilder
-    private var feed: some View {
-        switch model.feed(on: settings.address) {
+    private func shelves(_ state: LoadState<HomeFeed>, filter: HomeFilter) -> some View {
+        switch state {
         case .idle, .loading:
             ProgressView("Loading Home")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, ReefTheme.Gap.xl)
+            HomeShortcuts(feed: nil)
         case .failed(let message):
             LoadFailedView(title: "Home Didn't Load", message: message, isPage: false, retry: retry)
+            HomeShortcuts(feed: nil)
         case .loaded(let feed) where feed.shelves.isEmpty:
             ContentUnavailableView("Nothing Here Yet", systemImage: "house",
                                    description: Text("Play and like a few songs, and Home fills up."))
+            HomeShortcuts(feed: feed)
         case .loaded(let feed):
+            let shown = feed.shelves.filter(filter.holds)
+            // Songs lead as covers once; further song shelves are rows.
+            let covers = feed.shelves.first { HomeFilter.songs.holds($0) }?.id
+            ForEach(shown) { shelf in
+                HomeShelfView(shelf: shelf, model: model, showsRows: shelf.id != covers)
+                if filter == .all, shelf.id == (shown.count > 1 ? shown[1] : shown[0]).id {
+                    HomeShortcuts(feed: feed)
+                }
+            }
             if feed.stale {
                 Label("More shelves are on their way.", systemImage: "clock")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
-            }
-            ForEach(feed.shelves) { shelf in
-                HomeShelfView(shelf: shelf, model: model)
             }
         }
     }
@@ -74,78 +145,8 @@ struct HomeView: View {
     }
 }
 
-/// The current track, to pick up where it is: the card opens the player, its button plays or pauses that same
-/// track (it never starts a different queue). One compact row; hidden while nothing is queued.
-struct ContinueListeningCard: View {
-    @Environment(PlaybackController.self) private var playback
-    @Environment(ServerSettings.self) private var settings
-    @Environment(\.openNowPlaying) private var openNowPlaying
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 44
-    @State private var artworkMatch: SpotifyArtworkMatch?
-
-    var body: some View {
-        if let track = playback.currentTrack {
-            HStack(spacing: ReefTheme.Gap.sm) {
-                Button(action: openNowPlaying) {
-                    HStack(spacing: ReefTheme.Gap.md) {
-                        ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
-                                    identity: .track(track), cornerRadius: ReefTheme.Radius.thumb,
-                                    provenance: $artworkMatch)
-                            .frame(width: min(artSide, 64), height: min(artSide, 64))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title.isEmpty ? "Untitled" : track.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                if artworkMatch != nil {
-                                    SpotifyGlyph()
-                                }
-                                Text(caption(track))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                            }
-                        }
-                        .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Continue listening: \(track.title), \(track.artist), \(playback.status.label)")
-                .accessibilityHint("Opens Now Playing")
-                .accessibilityIdentifier("home.continue")
-                .spotifyArtworkAccessibility(artworkMatch)
-                .contextMenu {
-                    SpotifyArtworkMenuSection(match: artworkMatch)
-                }
-                Button(playback.wantsToPlay ? "Pause" : "Resume",
-                       systemImage: playback.wantsToPlay ? "pause.fill" : "play.fill",
-                       action: playback.togglePlayPause)
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .buttonStyle(.reefIcon)
-                    .background(ReefTheme.accent, in: Circle())
-                    .accessibilityIdentifier("home.continue.playPause")
-            }
-            .padding(6)
-            .reefSurface(radius: ReefTheme.Radius.control)
-        }
-    }
-
-    private func caption(_ track: Track) -> String {
-        let lead = playback.wantsToPlay ? "Now playing" : "Continue listening"
-        return track.artist.isEmpty ? lead : "\(lead) · \(track.artist)"
-    }
-}
-
-/// Four compact shortcuts into what Reef already does: a shuffled play of the liked songs, the liked and kept lists,
-/// and the server's settings.
+/// Four shortcuts into what Reef already does: the liked and kept lists, a shuffled play of the liked songs, and the
+/// server's settings. Under Home's leading shelves.
 struct HomeShortcuts: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
@@ -163,26 +164,30 @@ struct HomeShortcuts: View {
         }
         let columns = Array(repeating: GridItem(.flexible(), spacing: ReefTheme.Gap.sm),
                             count: typeSize.isAccessibilitySize ? 1 : 2)
-        LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {
-            ShortcutTile(title: "Shuffle Liked", systemImage: "shuffle") {
-                guard let start = liked.indices.randomElement() else { return }
-                playback.setShuffle(true)
-                playback.play(liked, startingAt: start)
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+            SectionTitle("Shortcuts")
+            LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {
+                ShortcutTile(title: "Liked Songs", art: .liked) {
+                    openRoute(.liked)
+                }
+                .accessibilityIdentifier("home.shortcut.liked")
+                ShortcutTile(title: "Kept Songs", art: .kept) {
+                    openRoute(.kept)
+                }
+                .accessibilityIdentifier("home.shortcut.kept")
+                ShortcutTile(title: "Shuffle Liked", art: .shuffle) {
+                    guard let start = liked.indices.randomElement() else { return }
+                    playback.setShuffle(true)
+                    playback.play(liked, startingAt: start)
+                }
+                .disabled(liked.isEmpty)
+                .accessibilityHint(liked.isEmpty ? "Like a few songs first" : "Plays your liked songs shuffled")
+                .accessibilityIdentifier("home.shortcut.shuffleLiked")
+                ShortcutTile(title: "Server & Services", art: .server, action: openSettings)
+                    .accessibilityIdentifier("home.shortcut.settings")
             }
-            .disabled(liked.isEmpty)
-            .accessibilityHint(liked.isEmpty ? "Like a few songs first" : "Plays your liked songs shuffled")
-            .accessibilityIdentifier("home.shortcut.shuffleLiked")
-            ShortcutTile(title: "Liked Songs", systemImage: "heart.fill") {
-                openRoute(.liked)
-            }
-            .accessibilityIdentifier("home.shortcut.liked")
-            ShortcutTile(title: "Kept Songs", systemImage: "arrow.down.circle.fill") {
-                openRoute(.kept)
-            }
-            .accessibilityIdentifier("home.shortcut.kept")
-            ShortcutTile(title: "Server & Services", systemImage: "server.rack", action: openSettings)
-                .accessibilityIdentifier("home.shortcut.settings")
         }
+        .padding(.horizontal)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Shortcuts")
         // Shuffle Liked needs the liked list; the Library tab may not have loaded it yet.
@@ -194,34 +199,29 @@ struct HomeShortcuts: View {
     }
 }
 
-/// One shortcut: a red icon beside its name on a matte surface.
+/// One shortcut: its mark as a small cover, then its name, on a matte tile.
 private struct ShortcutTile: View {
     let title: String
-    let systemImage: String
+    let art: CollectionArt.Kind
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 20
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: ReefTheme.Gap.sm) {
-                Image(systemName: systemImage)
-                    .foregroundStyle(ReefTheme.accent)
-                    .frame(width: iconWidth)
-                    .accessibilityHidden(true)
+                CollectionArt(kind: art, cornerRadius: 0)
+                    .frame(width: 52, height: 52)
                 Text(title)
-                    .foregroundStyle(.primary)
+                    .font(.footnote.bold())
+                    .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(typeSize > .large ? 2 : 1)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Spacer(minLength: 0)
             }
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, ReefTheme.Gap.xs)
-            .frame(maxWidth: .infinity, minHeight: ReefTheme.minTap, maxHeight: .infinity)
-            .reefSurface(radius: ReefTheme.Radius.cover)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(ReefTheme.fill)
+            .clipShape(RoundedRectangle(cornerRadius: ReefTheme.Radius.cover, style: .continuous))
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
         }
@@ -235,34 +235,19 @@ struct HomeShelfView: View {
     @Environment(ServerSettings.self) private var settings
     let shelf: HomeShelf
     let model: HomeModel
+    /// Songs as rows, three to a column, instead of covers.
+    var showsRows = false
 
     var body: some View {
         switch shelf.content {
+        case .tracks(let tracks) where showsRows:
+            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+                ShelfHeading(title: shelf.title, subtitle: subtitle) { songActions(tracks) }
+                SongColumns(tracks: tracks)
+            }
         case .tracks(let tracks):
             ShelfSection(title: shelf.title, subtitle: subtitle) {
-                HStack(spacing: ReefTheme.Gap.xs) {
-                    if let list = shelf.playlistID {
-                        NavigationLink(value: BrowseRoute.remotePlaylist(list)) {
-                            Text("See All")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
-                                .contentShape(Rectangle())
-                        }
-                    }
-                    Button("Play All", systemImage: "play.circle.fill") {
-                        playback.play(tracks, startingAt: 0)
-                    }
-                    .labelStyle(.iconOnly)
-                    .font(.title2)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, ReefTheme.accent)
-                    .buttonStyle(.reefIcon)
-                    .accessibilityLabel("Play all of \(shelf.title)")
-                }
-                .foregroundStyle(ReefTheme.accent)
-                // The 44 pt targets reach into the space around the heading instead of pushing the covers down.
-                .padding(.vertical, -ReefTheme.Gap.sm)
-                .padding(.trailing, -10)
+                songActions(tracks)
             } content: {
                 ForEach(tracks.indices, id: \.self) { index in
                     TrackCard(queue: tracks, index: index)
@@ -303,6 +288,61 @@ struct HomeShelfView: View {
 
     private var subtitle: String? {
         shelf.source == "ytmusic" ? "From YouTube Music" : nil
+    }
+
+    /// Beside a song shelf's name: its whole playlist when it has one, and Play.
+    private func songActions(_ tracks: [Track]) -> some View {
+        HStack(spacing: 0) {
+            if let list = shelf.playlistID {
+                NavigationLink(value: BrowseRoute.remotePlaylist(list)) {
+                    Text("See all")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(ReefTheme.muted)
+                        .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Button("Play All", systemImage: "play.circle") {
+                playback.play(tracks, startingAt: 0)
+            }
+            .labelStyle(.iconOnly)
+            .font(.title2)
+            .foregroundStyle(ReefTheme.muted)
+            .buttonStyle(.reefIcon)
+            .accessibilityLabel("Play all of \(shelf.title)")
+        }
+        // The 44 pt targets reach into the space around the heading instead of pushing the songs down.
+        .padding(.vertical, -ReefTheme.Gap.sm)
+        .padding(.trailing, -10)
+    }
+}
+
+/// Songs three to a column, a column at a time, the next one's covers peeking in.
+private struct SongColumns: View {
+    let tracks: [Track]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let columns = Array(stride(from: 0, to: tracks.count, by: 3))
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: ReefTheme.Gap.md) {
+                ForEach(columns, id: \.self) { first in
+                    VStack(spacing: ReefTheme.Gap.lg) {
+                        ForEach(first..<min(first + 3, tracks.count), id: \.self) { index in
+                            TrackRow(queue: tracks, index: index, showsDownload: false)
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        columns.count > 1 && !typeSize.isAccessibilitySize ? width - 72 : width - 32
+                    }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, ReefTheme.Gap.lg, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
     }
 }
 

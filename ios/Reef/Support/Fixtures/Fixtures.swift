@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import UIKit
 
 /// The canned library behind `FixtureServer`: realistic shelves, pages and ids in the server's own shapes.
 enum Fixtures {
@@ -213,7 +213,41 @@ enum Fixtures {
         ]
     }
 
-    /// A 1×1 PNG, the art of everything.
+    /// Off beside Spotify's fixture art: those tests race it against a server cover that is there at once.
+    static let drawsCovers = !ProcessInfo.processInfo.arguments.contains(LaunchConfiguration.spotifyArtworkArgument)
+
+    /// A drawn cover, the same one every time for the same name: two shapes on a colour, so pages can be told apart and
+    /// take a colour from it. Never near the crimson, blue and orange of `SpotifyArtworkFixtures`.
+    static func cover(for name: String) -> Data {
+        let palettes: [(UInt32, UInt32, UInt32)] = [
+            (0x2F6F73, 0xD9C7A3, 0x163B45), (0x6B3E75, 0xE3B8C4, 0x2B1B3D), (0x7A7440, 0xE8E1C4, 0x35361F),
+            (0x4F6D8C, 0xC9D6DF, 0x22303F), (0x8A5A44, 0xE9CDB5, 0x3A2620), (0x4B7F52, 0xDCE5C9, 0x1E3A2A),
+            (0x8E6C8A, 0xF0DDE6, 0x3C2A46), (0x5C5F66, 0xD5D3CE, 0x24262B),
+        ]
+        // Not `hashValue`, which changes with every launch.
+        let seed = name.unicodeScalars.reduce(UInt32(7)) { $0 &* 31 &+ $1.value }
+        func color(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        let palette = palettes[Int(seed % UInt32(palettes.count))]
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let side: CGFloat = 320
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { context in
+            color(palette.0).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            color(palette.2).setFill()
+            UIBezierPath(rect: CGRect(x: 0, y: side * 0.62, width: side, height: side * 0.38)).fill()
+            color(palette.1).setFill()
+            let shift = CGFloat(seed / 8 % 5) * side * 0.1
+            UIBezierPath(ovalIn: CGRect(x: side * 0.22 + shift * 0.5, y: side * 0.24, width: side * 0.44,
+                                        height: side * 0.44)).fill()
+        }
+    }
+
+    /// A 1×1 PNG, for tests that only need some image.
     static let png = Data(base64Encoded:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==") ?? Data()
 }

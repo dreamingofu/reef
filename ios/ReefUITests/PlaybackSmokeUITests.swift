@@ -28,15 +28,15 @@ final class PlaybackSmokeUITests: XCTestCase {
         let artistLink = app.buttons["Fixture Band"].firstMatch
         scrollTo(artistLink, in: app)
         artistLink.tap()
-        XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
         assertMiniPlayer(app, title: "Deep Two", status: "Playing", playPause: "Pause")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Tabs, Settings and Now Playing never touch the player.
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         assertMiniPlayer(app, title: "Deep Two", status: "Playing", playPause: "Pause")
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         XCTAssertTrue(app.buttons["library.kept"].waitForExistence(timeout: 10))
         assertMiniPlayer(app, title: "Deep Two", status: "Playing", playPause: "Pause")
         app.buttons["settings.open"].firstMatch.tap()
@@ -46,7 +46,7 @@ final class PlaybackSmokeUITests: XCTestCase {
 
         app.buttons["miniPlayer.playPause"].tap()
         assertMiniPlayer(app, title: "Deep Two", status: "Paused", playPause: "Play")
-        app.tabBars.buttons["Home"].tap()
+        app.buttons["tab.home"].tap()
         assertMiniPlayer(app, title: "Deep Two", status: "Paused", playPause: "Play")
         app.buttons["miniPlayer.playPause"].tap()
         app.staticTexts["miniPlayer.title"].tap()
@@ -67,7 +67,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testSearchSourcesAndKeep() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
 
         // YouTube (the server's default) shows grouped results.
@@ -87,7 +87,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         soundCloud.tap()
         assertMiniPlayer(app, title: "Fixture SoundCloud Song", status: "Playing", playPause: "Pause")
 
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         let keep = app.descendants(matching: .any)["keep.fixAAAAAAA2"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 10))
         let saved = NSPredicate(format: "label CONTAINS 'Saved on Android'")
@@ -101,7 +101,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testSearchLoadingErrorAndRetry() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "slow")
         XCTAssertTrue(app.staticTexts["Searching"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
@@ -118,19 +118,19 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testPlaylistCreateRenameAddReorderRemoveDelete() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         XCTAssertTrue(app.buttons["playlist.a1b2c3d4"].waitForExistence(timeout: 10))
 
         // Create: the new playlist opens, empty.
         app.buttons["library.newPlaylist"].tap()
-        let name = app.alerts.firstMatch.textFields.firstMatch
+        let name = app.textFields["playlist.nameField"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.typeText("Gym")
-        app.alerts.buttons["Create"].tap()
+        app.buttons["playlist.create"].tap()
         XCTAssertTrue(app.staticTexts["No songs yet. Add some from any song's menu."].waitForExistence(timeout: 10))
 
         // Add two songs from Search.
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         for id in ["fixAAAAAAA1", "fixAAAAAAA2"] {
             let more = app.buttons["track.more.\(id)"].firstMatch
@@ -144,7 +144,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         }
 
         // Back in Library, the playlist page shows them in order.
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         let current = app.buttons["track.fixAAAAAAA2"].firstMatch
         XCTAssertTrue(current.waitForExistence(timeout: 10))
@@ -169,14 +169,13 @@ final class PlaybackSmokeUITests: XCTestCase {
         let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
         waitUntil { handles.count == 2 }
         let top = handles.element(boundBy: 0), moved = handles.element(boundBy: 1)
-        // Both handles wholly on screen: below the bar and clear of the mini player (a handle the player covers can
-        // still report hittable, and a drag from it lands on the player).
-        let player = app.staticTexts["miniPlayer.title"]
+        // Both handles wholly on screen: below the bar and clear of the strip (nothing plays, so no player over it).
+        let strip = app.buttons["tab.home"]
         let bar = app.navigationBars.firstMatch
-        for _ in 0..<4 where moved.frame.maxY > player.frame.minY - 16 {
+        for _ in 0..<4 where moved.frame.maxY > strip.frame.minY - 16 {
             app.swipeUp(velocity: .slow)
         }
-        XCTAssertLessThan(moved.frame.maxY, player.frame.minY - 16, "the dragged handle is under the mini player")
+        XCTAssertLessThan(moved.frame.maxY, strip.frame.minY - 16, "the dragged handle is under the strip")
         XCTAssertGreaterThan(top.frame.minY, bar.frame.maxY, "the target handle is under the navigation bar")
         XCTAssertTrue(top.isHittable && moved.isHittable)
         XCTAssertLessThan(top.frame.minY, moved.frame.minY)
@@ -229,7 +228,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testQueueEditingAndModesKeepTheOnePlayer() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
@@ -267,22 +266,22 @@ final class PlaybackSmokeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["queue.upcoming.1"].label.contains("Fixture Undertow"))
 
         // Drag Undertow above the first Current with Edit's reorder handle: the current row and playback stay.
-        app.navigationBars.buttons["Edit"].tap()
+        app.buttons["queue.edit"].tap()
         let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
         waitUntil { handles.count == 3 }
         handles.element(boundBy: 1).press(forDuration: 0.8, thenDragTo: handles.element(boundBy: 0),
                                            withVelocity: .slow, thenHoldForDuration: 0.5)
-        app.navigationBars.buttons["Done"].tap()
+        app.buttons["queue.edit"].tap()
         waitUntil { app.buttons["queue.upcoming.0"].label.contains("Fixture Undertow") }
         XCTAssertTrue(app.buttons["queue.upcoming.1"].label.contains("Fixture Current"))
         XCTAssertTrue(app.buttons["queue.upcoming.2"].label.contains("Fixture Current"))
         XCTAssertFalse(app.buttons["queue.upcoming.3"].exists)
         XCTAssertTrue(current.label.contains("Fixture Tide"), current.label)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["queue.close"].tap()
         let title = app.staticTexts["nowPlaying.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.label, "Fixture Tide")
-        XCTAssertEqual(app.staticTexts["nowPlaying.status"].label, "Playing")
+        XCTAssertEqual(app.staticTexts["nowPlaying.status"].value as? String, "Playing")
         XCTAssertEqual(app.buttons["nowPlaying.playPause"].label, "Pause")
         app.buttons["nowPlaying.queue"].tap()
 
@@ -291,15 +290,19 @@ final class PlaybackSmokeUITests: XCTestCase {
         app.buttons["queue.upcoming.0"].tap()
         waitUntil { current.label.contains("Fixture Undertow") }
 
-        // Modes.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Modes: the queue's own tiles and the player's buttons are the same ones.
+        app.buttons["queue.repeat"].tap()
+        waitUntil { app.buttons["queue.repeat"].value as? String == "All" }
+        app.buttons["queue.close"].tap()
+        XCTAssertTrue(app.buttons["nowPlaying.repeat"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["nowPlaying.repeat"].value as? String, "All")
         let shuffle = app.buttons["nowPlaying.shuffle"]
         XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
         XCTAssertEqual(shuffle.value as? String, "Off")
         shuffle.tap()
         waitUntil { shuffle.value as? String == "On" }
         let repeatButton = app.buttons["nowPlaying.repeat"]
-        for value in ["All", "One", "Off"] {
+        for value in ["One", "Off", "All", "One", "Off"] {
             repeatButton.tap()
             waitUntil { repeatButton.value as? String == value }
         }
@@ -311,7 +314,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testLyricsSyncedPlainAndMissing() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
@@ -321,7 +324,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         app.buttons["nowPlaying.lyrics"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["First fixture line"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["Third fixture line"].firstMatch.exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["lyrics.close"].tap()
 
         app.buttons["nowPlaying.next"].tap()
         XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForExistence(timeout: 5))
@@ -329,13 +332,19 @@ final class PlaybackSmokeUITests: XCTestCase {
         app.buttons["nowPlaying.lyrics"].tap()
         XCTAssertTrue(app.staticTexts["lyrics.plain"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["lyrics.plain"].label.contains("Plain fixture words"))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["lyrics.close"].tap()
 
         app.buttons["nowPlaying.next"].tap()
         waitUntil { app.staticTexts["nowPlaying.title"].label.hasPrefix("Fixture Undertow") }
         app.buttons["nowPlaying.lyrics"].tap()
         XCTAssertTrue(app.staticTexts["No Lyrics"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // The timeline and Play stay at the foot of the lyrics.
+        XCTAssertTrue(app.sliders["Position"].exists)
+        app.buttons["lyrics.playPause"].tap()
+        waitUntil { app.buttons["lyrics.playPause"].label == "Play" }
+        app.buttons["lyrics.playPause"].tap()
+        waitUntil { app.buttons["lyrics.playPause"].label == "Pause" }
+        app.buttons["lyrics.close"].tap()
         app.buttons["Done"].tap()
         assertMiniPlayer(app, title: "Fixture Undertow (An Extremely Long Extended Version Title That Has To Wrap On Small Phones)",
                          status: "Playing", playPause: "Pause")
@@ -385,7 +394,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         // Another song's lyrics start out following, even if the last one's were left behind.
         app.swipeUp()
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["lyrics.close"].tap()
         // This far into a song Previous first starts it over; pressed again it goes back one.
         app.buttons["Previous"].firstMatch.tap()
         waitUntil { app.staticTexts["0:00"].exists }
@@ -402,7 +411,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testImportedPlaceholdersAreMatchedBeforePlayingOrSayWhyNot() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         let playlist = app.buttons["playlist.b2c3d4e5"]
         XCTAssertTrue(playlist.waitForExistence(timeout: 10))
         playlist.tap()
@@ -425,7 +434,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testTheQueueComesBackPausedAfterARelaunch() throws {
         let app = launchWithFixtures()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "fixture")
         let current = app.buttons["track.fixAAAAAAA2"].firstMatch
         XCTAssertTrue(current.waitForExistence(timeout: 10))
@@ -443,11 +452,9 @@ final class PlaybackSmokeUITests: XCTestCase {
         // A plain fixture launch starts empty: sessions never leak between test launches.
         again.terminate()
         let fresh = launchWithFixtures()
-        let idle = fresh.staticTexts["miniPlayer.title"]
-        XCTAssertTrue(idle.waitForExistence(timeout: 5))
-        XCTAssertEqual(idle.label, "Not playing")
-        XCTAssertFalse(fresh.staticTexts["miniPlayer.status"].exists, "said once")
-        XCTAssertFalse(fresh.buttons["miniPlayer.playPause"].isEnabled)
+        XCTAssertTrue(fresh.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertFalse(fresh.staticTexts["miniPlayer.title"].exists, "nothing is queued, so no player")
+        XCTAssertFalse(fresh.buttons["miniPlayer.playPause"].exists)
     }
 
     // MARK: - Helpers
@@ -504,7 +511,8 @@ final class PlaybackSmokeUITests: XCTestCase {
                 distance = -min(step, frame.maxY - area.maxY + 24)
             }
             let origin = app.coordinate(withNormalizedOffset: .zero)
-            let x = area.maxX - 12
+            // In the page's leading margin: at the trailing edge a long page's scroll bar takes the drag and scrubs.
+            let x = area.minX + 24
             origin.withOffset(CGVector(dx: x, dy: area.midY - distance / 2))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: area.midY + distance / 2)),
                        withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -521,7 +529,8 @@ final class PlaybackSmokeUITests: XCTestCase {
         let field = app.descendants(matching: .any)["search.field"].firstMatch
         var top = bar.exists ? bar.frame.maxY : window.minY + 60
         for pinned in [field, app.descendants(matching: .any)["search.source"].firstMatch,
-                       app.descendants(matching: .any)["search.filters"].firstMatch]
+                       app.descendants(matching: .any)["search.filters"].firstMatch,
+                       app.buttons["home.filter.all"], app.buttons["library.category.songs"]]
         where pinned.exists && pinned.isHittable {
             top = max(top, pinned.frame.maxY + 8)
         }
@@ -560,12 +569,12 @@ final class PlaybackSmokeUITests: XCTestCase {
         XCTAssertTrue(titleText.waitForExistence(timeout: 5), file: file, line: line)
         let deadline = Date.now.addingTimeInterval(5)
         while Date.now < deadline {
-            if titleText.label == title, statusText.label == status, button.label == playPause {
+            if titleText.label == title, statusText.value as? String == status, button.label == playPause {
                 return
             }
             RunLoop.current.run(until: .now.addingTimeInterval(0.2))
         }
-        XCTFail("mini player shows \(titleText.label) / \(statusText.label) / \(button.label)", file: file, line: line)
+        XCTFail("mini player shows \(titleText.label) / \(statusText.value ?? "") / \(button.label)", file: file, line: line)
     }
 }
 

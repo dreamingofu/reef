@@ -90,9 +90,9 @@ struct PlayerDownloadButton: View {
     }
 }
 
-/// A playlist page's "Download to Android": every song on it the server can keep and doesn't have yet, after a
-/// confirmation when there is more than one, with what happened (or why there is nothing to do) beside it. Under it at
-/// accessibility text sizes.
+/// A playlist page's "Download to Android", one of its round actions: every song on it the server can keep and doesn't
+/// have yet, after a confirmation when there is more than one. Filled red once they are all there. What happened (or why
+/// there is nothing to do) is `DownloadAllStatus`, with the page's details.
 struct DownloadAllButton: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(LibraryModel.self) private var library
@@ -102,66 +102,35 @@ struct DownloadAllButton: View {
     /// The page, so its batch and its status outlast the page being opened again.
     let key: String
     @State private var isConfirming = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let server = settings.address
         let plan = KeepJobsModel.plan(tracks, isKept: { jobs.isOnAndroid($0, library: library, on: server) },
                                       canKeep: { catalog.canKeep($0, on: server) },
                                       isBusy: { jobs.isBusy($0, on: server) })
-        let batch = jobs.batch(key, on: server)
-        let running = batch?.isFinished == false
+        let running = jobs.batch(key, on: server)?.isFinished == false
         let count = plan.send.count
         let allThere = !running && plan.summary.total > 0 && plan.summary.alreadyKept == plan.summary.total
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.xs))
-            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
-        layout {
-            let title = running ? "Sending to Android…" : allThere ? "On Android" : "Download to Android"
-            let icon = allThere ? "checkmark.circle" : "arrow.down.circle"
-            Button {
-                if count > 1 {
-                    isConfirming = true
-                } else {
-                    start()
-                }
-            } label: {
-                if typeSize.isAccessibilitySize {
-                    // Text first, the whole width: the words keep whole at the largest sizes.
-                    VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
-                        Image(systemName: icon)
-                            .accessibilityHidden(true)
-                        Text(title)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    // Not a Label: a list row lays those out to its own icon column and squeezes the words.
-                    HStack(spacing: 6) {
-                        Image(systemName: icon)
-                            .accessibilityHidden(true)
-                        Text(title)
-                            .fixedSize()
-                    }
-                }
+        Button {
+            if count > 1 {
+                isConfirming = true
+            } else {
+                start()
             }
-            .accessibilityLabel(title)
-            .buttonStyle(.reefQuiet)
-            .controlSize(typeSize.isAccessibilitySize ? .regular : .small)
-            .disabled(running || count == 0)
-            .opacity(running || count == 0 ? 0.6 : 1)
-            .accessibilityHint("Saves this playlist's songs on your Android server, not on this iPhone")
-            .accessibilityIdentifier("page.download")
-            let status = statusText(plan: plan.summary, batch: batch)
-            if !status.isEmpty {
-                Text(status)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("page.download.status")
+        } label: {
+            if running {
+                ProgressView()
+            } else {
+                Image(systemName: allThere ? "arrow.down.circle.fill" : "arrow.down.circle")
+                    .foregroundStyle(allThere ? ReefTheme.accent : ReefTheme.muted)
             }
         }
+        // All there: said by its filled mark instead of fading away.
+        .buttonStyle(IconButtonStyle(fadesWhenDisabled: !allThere && !running))
+        .disabled(running || count == 0)
+        .accessibilityLabel(running ? "Sending to Android…" : allThere ? "On Android" : "Download to Android")
+        .accessibilityHint("Saves this playlist's songs on your Android server, not on this iPhone")
+        .accessibilityIdentifier("page.download")
         .confirmationDialog("Download \(KeepBatchSummary.songs(count)) to Android?", isPresented: $isConfirming,
                             titleVisibility: .visible) {
             Button("Download \(KeepBatchSummary.songs(count))", action: start)
@@ -178,6 +147,29 @@ struct DownloadAllButton: View {
             await jobs.keepAll(tracks, key: key, using: api,
                                isKept: { jobs.isOnAndroid($0, library: library, on: server) },
                                canKeep: { catalog.canKeep($0, on: server) })
+        }
+    }
+}
+
+/// Where a playlist page's songs stand on Android, in a line.
+struct DownloadAllStatus: View {
+    @Environment(ServerSettings.self) private var settings
+    @Environment(LibraryModel.self) private var library
+    @Environment(KeepJobsModel.self) private var jobs
+    @Environment(SourceCatalog.self) private var catalog
+    let tracks: [Track]
+    let key: String
+
+    var body: some View {
+        let server = settings.address
+        let plan = KeepJobsModel.plan(tracks, isKept: { jobs.isOnAndroid($0, library: library, on: server) },
+                                      canKeep: { catalog.canKeep($0, on: server) },
+                                      isBusy: { jobs.isBusy($0, on: server) })
+        let status = statusText(plan: plan.summary, batch: jobs.batch(key, on: server))
+        if !status.isEmpty {
+            Text(status)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("page.download.status")
         }
     }
 

@@ -1,5 +1,13 @@
 # Reef — handoff notes (resume on another machine)
 
+## Native iPhone music layouts · 2026-12-12
+
+- Owner chose “Match Spotify’s layout, keep Reef red” for all ten native screens. Pages UI supervised and accepted the update on `dreamingofu/UI/UX`, based on main `361e9de`. In Run `run_99d9fddda1e9`, Claude (`term_92be7bb2-9a0d-4e5e-bfe2-4921e487cc63`) implemented the layouts in `ctx_48e5ea4e9442` and the review fixes in `ctx_f5b2d18d13ac`. The writer released the worktree and simulator.
+- New bottom strip and tinted mini player, Home filters, Search browse tiles, list and grid Library, Create, Now Playing, Queue, Lyrics, album, artist, saved and remote playlists, and Settings. Backend, artwork resolution and playback engine unchanged.
+- Pages UI verified the app and test diff hash against `/tmp/reef-music-design.AJRIDp/tested.sha`, reviewed screenshots, and checked `final.xcresult` on iPhone 17 (iOS 26.5). 446 unit and 40 UI tests passed, two live probes skipped. Release simulator build succeeded. See `REPORT.md`, `Reef-iPhone-17.png` and `final-shots/` beside the result. Screens use drawn fixture covers. No live server, physical install or main merge in this task.
+- After review, `HomeModel` shares one feed request between Home and Search, including when switching tabs during a slow load. `TimelineScrub` drops cancelled gestures and discards the drag when the queue entry changes. `NewPlaylistSheet` keeps the pending request on screen, preserves the name on failure and warns about an uncertain result. Only the frontmost presenter shows a store error.
+- Post-repair checks under `/tmp/reef-music-design.AJRIDp/acceptance/` on the same standard-text iPhone 17. Pages UI checked the repair diff, screen captures and matching app/test hash (`1ef4ea09…`). In `final.xcresult`, 454 unit tests passed, two live probes skipped, and 31 of 32 affected UI tests passed. The pending-playlist test checked dismissal before its animation finished. After changing only the test to wait, it passed in `create-rerun1.xcresult` through `create-rerun3.xcresult`. Release simulator build succeeded. See `REPORT.md` for commands and scope. Other UI cases retain the earlier run's evidence. VoiceOver adjustment, Reduce Motion, enlarged text and real artwork were not exercised. Integration to main and physical installs remain with their designated owner.
+
 ## App icon and linked Home integration · 2026-12-12
 
 - Branch `dreamingofu/reef-home-integration`: the app icon `02ff070` (a child of main `fb25847`), then an ordinary merge of

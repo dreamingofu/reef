@@ -12,14 +12,20 @@ final class SearchExperienceUITests: XCTestCase {
     @MainActor
     func testTabEntryAndReentryKeepTheKeyboardClosedAndTheQueryAndResults() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         assertNoKeyboard(app, "the tab bar never brings up the keyboard")
         attach("entry-no-keyboard")
+        // Discovery: the page's name and Home's moods to browse by, until the field is used.
+        XCTAssertTrue(app.staticTexts["Browse all"].exists)
+        XCTAssertTrue(app.buttons["search.browse.0"].label.contains("Chill"))
+        XCTAssertFalse(app.buttons["search.cancel"].exists)
 
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["search.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Browse all"].exists)
         field.typeText("Tide\n")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
         assertNoKeyboard(app, "Return puts the keyboard away")
@@ -27,13 +33,13 @@ final class SearchExperienceUITests: XCTestCase {
         let artist = app.buttons["card.UCfixtureartist000000001"].firstMatch
         reveal(artist, in: app)
         artist.tap()
-        XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
 
-        app.tabBars.buttons["Home"].tap()
+        app.buttons["tab.home"].tap()
         XCTAssertTrue(app.buttons["home.search"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Top Songs"].exists, "every entry starts on Search's first page")
+        XCTAssertFalse(app.staticTexts["Popular"].exists, "every entry starts on Search's first page")
         assertNoKeyboard(app, "nor does coming back")
         XCTAssertEqual(field.value as? String, "Tide")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.exists, "the results are still there")
@@ -54,7 +60,7 @@ final class SearchExperienceUITests: XCTestCase {
         let pill = app.buttons["home.search"]
         XCTAssertTrue(pill.waitForExistence(timeout: 10))
         pill.tap()
-        XCTAssertTrue(app.tabBars.buttons["Search"].isSelected)
+        XCTAssertTrue(app.buttons["tab.search"].isSelected)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         attach("home-pill-focused")
         // Typed without tapping the field: typeText fails unless it already has the keyboard focus.
@@ -65,7 +71,7 @@ final class SearchExperienceUITests: XCTestCase {
     @MainActor
     func testSuggestionsPlayAndOpenPagesWithTheKeyboardGone() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -112,7 +118,7 @@ final class SearchExperienceUITests: XCTestCase {
         let artist = app.buttons["card.UCfixtureartist000000001"].firstMatch
         reveal(artist, in: app)
         artist.tap()
-        XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
         assertNoKeyboard(app, "an artist opens without the keyboard")
         attach("artist")
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -125,10 +131,40 @@ final class SearchExperienceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["search.saved.a1b2c3d4"].exists)
     }
 
+    /// The arrow beside a completion takes it into the field to go on typing; Cancel first puts the keyboard away, then
+    /// leaves the search; a browse tile opens its page.
+    @MainActor
+    func testCompletionsFillTheFieldAndCancelLeavesForTheBrowseTiles() throws {
+        let app = launch()
+        app.buttons["tab.search"].tap()
+        let field = searchField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Road")
+        let fill = app.buttons["search.suggestion.fill"].firstMatch
+        XCTAssertTrue(fill.waitForExistence(timeout: 10))
+        fill.tap()
+        waitUntil { field.value as? String == "Road remix" }
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "still typing")
+
+        let cancel = app.buttons["search.cancel"]
+        cancel.tap()
+        assertNoKeyboard(app, "Cancel puts the keyboard away first")
+        XCTAssertEqual(field.value as? String, "Road remix", "and keeps what was typed")
+        cancel.tap()
+        XCTAssertTrue(app.staticTexts["Browse all"].waitForExistence(timeout: 5))
+        XCTAssertFalse(cancel.exists)
+        attach("discovery")
+
+        app.buttons["search.browse.0"].tap()
+        XCTAssertTrue(app.navigationBars["Chill"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["card.PLfixtureplaylist01"].firstMatch.waitForExistence(timeout: 10))
+    }
+
     @MainActor
     func testLyricsMatchesLeaveOutTheOrdinarySongsAndRetryOnTheirOwn() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -179,7 +215,7 @@ final class SearchExperienceUITests: XCTestCase {
         attach("home-no-spotify-mark")
 
         // Elsewhere the mark is unchanged: Search's row carries it beside the same art.
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -194,16 +230,13 @@ final class SearchExperienceUITests: XCTestCase {
         waitUntil { self.containsSpotifyGreen(rowText) }
         row.tap()
 
-        // Continue Listening on Home: Spotify's art, no mark, provenance spoken.
-        app.tabBars.buttons["Home"].tap()
-        let current = app.buttons["home.continue"]
-        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        // Playing it: the mini player carries Spotify's art and says so, on Home too.
+        app.buttons["tab.home"].tap()
+        let title = app.staticTexts["miniPlayer.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let current = app.buttons.containing(.staticText, identifier: "miniPlayer.title").firstMatch
         waitUntil { (current.value as? String) == "Artwork from Spotify" }
-        let side = min(current.frame.height, 120)
-        let currentText = CGRect(x: current.frame.minX + side + 8, y: current.frame.minY,
-                                 width: current.frame.width - side - 8, height: current.frame.height)
-        XCTAssertFalse(containsSpotifyGreen(currentText), "no Spotify mark in Continue Listening")
-        attach("home-continue-no-spotify-mark")
+        attach("home-playing-spotify-art")
     }
 
     // MARK: - Helpers
@@ -278,7 +311,7 @@ final class SearchExperienceUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         var top = field.exists && field.isHittable ? field.frame.maxY + 8 : (bar.exists ? bar.frame.maxY : window.minY + 60)
         // Search pins its source and filter under the field.
-        for id in ["search.source", "search.filters"] {
+        for id in ["search.source", "search.filters", "home.filter.all", "library.category.songs"] {
             let pinned = app.descendants(matching: .any)[id].firstMatch
             if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
         }

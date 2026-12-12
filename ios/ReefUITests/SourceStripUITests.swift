@@ -93,7 +93,7 @@ final class SourceStripUITests: XCTestCase {
     /// Searches "fixture" and answers the source picker's button.
     @MainActor
     private func openSearch(_ app: XCUIApplication) -> XCUIElement {
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = app.descendants(matching: .any)["search.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()

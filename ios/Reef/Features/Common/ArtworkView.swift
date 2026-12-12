@@ -16,6 +16,8 @@ struct ArtworkView: View {
     var cornerRadius: CGFloat = ReefTheme.Radius.thumb
     var isCircle = false
     var provenance: Binding<SpotifyArtworkMatch?>?
+    /// Receives the colour of the picture showing (`ArtworkTint`).
+    var tint: Binding<ArtworkTint?>?
     var upcoming: (@MainActor () -> [ArtworkPreload])?
     @Environment(\.artworkLoader) private var loader
     @Environment(\.artworkResolver) private var resolver
@@ -27,13 +29,15 @@ struct ArtworkView: View {
 
     init(url: URL?, identity: ArtworkIdentity? = nil, artist: ArtistReference? = nil,
          cornerRadius: CGFloat = ReefTheme.Radius.thumb, isCircle: Bool = false,
-         provenance: Binding<SpotifyArtworkMatch?>? = nil, upcoming: (@MainActor () -> [ArtworkPreload])? = nil) {
+         provenance: Binding<SpotifyArtworkMatch?>? = nil, tint: Binding<ArtworkTint?>? = nil,
+         upcoming: (@MainActor () -> [ArtworkPreload])? = nil) {
         self.url = url
         self.identity = identity
         self.artist = artist
         self.cornerRadius = cornerRadius
         self.isCircle = isCircle
         self.provenance = provenance
+        self.tint = tint
         self.upcoming = upcoming
     }
 
@@ -62,6 +66,7 @@ struct ArtworkView: View {
             }
             .clipShape(isCircle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: cornerRadius)))
             .accessibilityHidden(true)
+            .artworkTint(of: slot.image, into: tint)
             .task(id: request) {
                 guard pixels > 0 else { return }
                 await slot.show(url, identity: identity, artist: artist, using: loader, resolver: resolver,

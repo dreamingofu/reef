@@ -134,11 +134,14 @@ final class PlaylistStore {
             return detail
         } catch {
             guard epoch == self.epoch else { return nil }
-            message = "Couldn't create “\(name)”. \(ReefAPIError.message(for: error))"
-            if ReefAPIError.isAmbiguous(error) {
-                // It may exist now: show what the server has rather than sending it again.
-                await loadList(using: api)
+            let failure = "Couldn't create “\(name)”. \(ReefAPIError.message(for: error))"
+            guard ReefAPIError.isAmbiguous(error) else {
+                message = failure
+                return nil
             }
+            // It may exist now: show what the server has rather than sending it again.
+            message = failure + " It may have been created anyway: look in Your Library before trying again."
+            await loadList(using: api)
             return nil
         }
     }

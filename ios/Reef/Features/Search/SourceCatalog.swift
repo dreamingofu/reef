@@ -66,6 +66,9 @@ final class SourceCatalog {
         return (names + rest).joined(separator: ", ")
     }
 
+    /// Reef's providers, in the order it names them.
+    static let providerOrder = ["yt", "sc", "sp", "ap"]
+
     /// The providers that aren't a catalog, as Reef's server names them.
     private static let knownNames = ["yt": "YouTube", "sc": "SoundCloud"]
 

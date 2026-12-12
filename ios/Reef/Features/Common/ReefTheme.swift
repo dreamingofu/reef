@@ -6,8 +6,6 @@ import UIKit
 enum ReefTheme {
     /// Red glyphs, text and progress on the canvas or a surface.
     static let accent = dynamic(0xFF394F, contrast: 0xFF7384)
-    /// The picked tab's red: brighter, as the native bar sets its small name on a lighter grey than any surface here.
-    static let tabAccent = dynamic(0xFF727E, contrast: 0xFF919B)
     /// Red behind white words: deeper than `accent`, so small text on it stays readable (4.7:1).
     static let accentFill = dynamic(0xE0253C, contrast: 0xC4142B)
     /// The page behind everything.
@@ -19,16 +17,23 @@ enum ReefTheme {
     /// Hairlines: row separators, logo edges, the unplayed part of the mini player's progress.
     static let outline = dynamic(0x36363B, contrast: 0x8E8E93)
 
+    /// Destinations the listener isn't on, and other quiet words that must not fade further: 9:1 on `canvas`.
+    static let muted = dynamic(0xB3B3B8, contrast: 0xDCDCE0)
+    /// Sheets over a page (the queue, a new playlist).
+    static let sheet = dynamic(0x1F1F22, contrast: 0x161618)
+
+    /// The edge of a chip that isn't selected.
+    static let chipEdge = dynamic(0x4A4A50, contrast: 0x9A9AA0)
+
     /// Words in an empty text field, and quiet words in a list's headings: 8:1 on `surface`.
     static let prompt = dynamic(0xB8B8BE, contrast: 0xD8D8DE)
 
     /// Corner radii, from small badges to sheets.
     enum Radius {
-        static let thumb: CGFloat = 8
-        static let cover: CGFloat = 12
-        static let control: CGFloat = 16
-        static let card: CGFloat = 20
-        static let sheet: CGFloat = 28
+        static let thumb: CGFloat = 4
+        static let cover: CGFloat = 4
+        static let control: CGFloat = 6
+        static let card: CGFloat = 8
     }
 
     /// Spacing steps.
@@ -66,40 +71,45 @@ extension View {
         background(color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// A song or page list: full-width rows straight on the canvas under white headings.
-    func reefList() -> some View {
+    /// A song or page list: full-width rows straight on the page under white headings. With a `tint` the top of the page
+    /// takes that colour and fades to charcoal by `fade` points down, behind the page's header.
+    func reefList(tint: ArtworkTint? = nil, fade: CGFloat = 0) -> some View {
         listStyle(.grouped)
             .listSectionSpacing(ReefTheme.Gap.sm)
             .environment(\.defaultMinListHeaderHeight, 0)
+            .environment(\.defaultMinListRowHeight, 0)
             .contentMargins(.top, 0, for: .scrollContent)
-            .reefCanvas()
+            .scrollContentBackground(.hidden)
+            .background {
+                GeometryReader { proxy in
+                    ZStack(alignment: .top) {
+                        ReefTheme.canvas
+                        if let tint {
+                            LinearGradient(colors: [tint.color, tint.shade.opacity(0.75), tint.shade.opacity(0)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: fade + proxy.safeAreaInsets.top)
+                                .transition(.opacity)
+                        }
+                    }
+                    .ignoresSafeArea()
+                }
+            }
     }
 
     /// A `reefList` row. Opaque, so a row being dragged or swiped covers what is under it.
     func reefRow() -> some View {
         listRowBackground(ReefTheme.canvas)
             .listRowInsets(.vertical, ReefTheme.Gap.sm)
-            .listRowSeparatorTint(ReefTheme.outline)
+            .listRowSeparator(.hidden)
             .listSectionSeparator(.hidden)
     }
 
-    /// A tab's whole stack: the app's own red (the bar's is brighter), and the charcoal page going on under the mini
-    /// player and the tab bar, over whatever scrolls there, so covers never tint their glass.
-    func reefTabPage() -> some View {
-        tint(ReefTheme.accent).overlay(alignment: .bottom) {
-            Color.clear
-                .frame(height: 0)
-                .frame(maxWidth: .infinity)
-                .background(ReefTheme.canvas)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-
-    /// A form row on a matte surface (Settings, sheets of choices).
-    func reefFormRow() -> some View {
-        listRowBackground(ReefTheme.surface)
-            .listRowSeparatorTint(ReefTheme.outline)
+    /// A page's header as its list's first row: see-through, over the page's colour.
+    func reefHeaderRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowInsets(.vertical, 0)
+            .listRowSeparator(.hidden)
+            .listSectionSeparator(.hidden)
     }
 }
 
@@ -171,8 +181,8 @@ extension Section where Parent == ListHeading, Content: View, Footer == EmptyVie
     }
 }
 
-/// A selectable chip (Library categories, search filters): filled red when selected, matte when not. The visible
-/// chip is compact; its tap target is at least 44 pt tall.
+/// A selectable chip (Home's and Library's filters, kinds of results): filled red when selected, outlined when not. The
+/// visible chip is 32 pt tall; its tap target is at least 44.
 struct ChipButton: View {
     let title: String
     var systemImage: String?
@@ -189,11 +199,14 @@ struct ChipButton: View {
                 }
                 Text(title)
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.footnote.weight(isSelected ? .semibold : .medium))
             .foregroundStyle(.white)
-            .padding(.horizontal, ReefTheme.Gap.md)
-            .padding(.vertical, 7)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .frame(minHeight: 32)
             .background(isSelected ? ReefTheme.accentFill : ReefTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(isSelected ? .clear : ReefTheme.chipEdge, lineWidth: 1))
             .frame(minHeight: ReefTheme.minTap)
             .contentShape(Rectangle())
         }
@@ -210,35 +223,13 @@ extension Text {
     }
 }
 
-/// A matte search field that opens somewhere else (Home's opens Search).
-struct SearchPillButton: View {
-    let prompt: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: ReefTheme.Gap.sm) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                Text.reefPrompt(prompt)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, ReefTheme.Gap.lg)
-            .padding(.vertical, ReefTheme.Gap.md)
-            .frame(minHeight: ReefTheme.minTap + 4)
-            .reefSurface(radius: ReefTheme.Radius.control)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// A matte search field (Library's own filter).
 struct SearchPillField: View {
     let prompt: String
     @Binding var text: String
     var identifier: String?
+    /// Brings up the keyboard as it appears.
+    var takesFocus = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -261,12 +252,15 @@ struct SearchPillField: View {
                 .buttonStyle(.reefIcon)
             }
         }
-        .padding(.leading, ReefTheme.Gap.lg)
-        .padding(.trailing, text.isEmpty ? ReefTheme.Gap.lg : ReefTheme.Gap.xs)
-        .frame(minHeight: ReefTheme.minTap + 4)
-        .reefSurface(radius: ReefTheme.Radius.control)
+        .padding(.leading, ReefTheme.Gap.md)
+        .padding(.trailing, text.isEmpty ? ReefTheme.Gap.lg : 0)
+        .frame(minHeight: ReefTheme.minTap)
+        .reefSurface(ReefTheme.fill, radius: ReefTheme.Radius.control)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
+        .onAppear {
+            if takesFocus { focused = true }
+        }
     }
 }
 
@@ -279,13 +273,15 @@ struct FilledButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let small = controlSize == .small || controlSize == .mini
         configuration.label
-            .font(small ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+            .font(small ? .footnote.bold() : .body.weight(.semibold))
             .foregroundStyle(.white)
-            .padding(.horizontal, small ? ReefTheme.Gap.md : ReefTheme.Gap.xl)
+            .padding(.horizontal, small ? ReefTheme.Gap.lg : ReefTheme.Gap.xl)
             .padding(.vertical, small ? 6 : ReefTheme.Gap.md)
+            .frame(minHeight: small ? 32 : ReefTheme.minTap)
+            .background(color.opacity(isEnabled ? 1 : 0.4), in: Capsule())
+            // A small one keeps a 44 pt target around it.
             .frame(minHeight: ReefTheme.minTap)
-            .background(color.opacity(isEnabled ? 1 : 0.4),
-                        in: RoundedRectangle(cornerRadius: ReefTheme.Radius.control, style: .continuous))
+            .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -302,13 +298,14 @@ extension ButtonStyle where Self == FilledButtonStyle {
 struct IconButtonStyle: ButtonStyle {
     var width: CGFloat = ReefTheme.minTap
     var height: CGFloat = ReefTheme.minTap
+    var fadesWhenDisabled = true
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(minWidth: max(width, ReefTheme.minTap), minHeight: max(height, ReefTheme.minTap))
             .contentShape(Rectangle())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
+            .opacity(isEnabled || !fadesWhenDisabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
     }
 }
 

@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// A local playlist: play it, rename or delete it, remove and reorder its songs (Edit, swipe or each row's menu).
+/// A local playlist: play it, add songs, rename or delete it, remove and reorder its songs (Edit, swipe or each row's
+/// menu).
 struct PlaylistDetailView: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(PlaylistStore.self) private var playlists
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSearch) private var openSearch
     let id: String
+    @State private var tint: ArtworkTint?
+    @State private var editMode = EditMode.inactive
     @State private var isRenaming = false
     @State private var isConfirmingDelete = false
     @State private var draftName = ""
@@ -19,7 +23,15 @@ struct PlaylistDetailView: View {
         }
         .navigationTitle(state.value?.name ?? "Playlist")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbarContent }
+        // The chip that started it scrolls away with the header; Done stays in the bar.
+        .toolbar {
+            if editMode.isEditing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { withAnimation { editMode = .inactive } }
+                        .accessibilityIdentifier("playlist.edit")
+                }
+            }
+        }
         .alert("Rename Playlist", isPresented: $isRenaming) {
             TextField("Name", text: $draftName, prompt: .reefPrompt("Name"))
                 .accessibilityIdentifier("playlist.nameField")
@@ -37,19 +49,32 @@ struct PlaylistDetailView: View {
     }
 
     private func songList(_ detail: PlaylistDetail) -> some View {
-        List {
-            PageHeader(artwork: detail.summary.coverTrackID.flatMap {
-                           settings.api.artworkURL(for: $0, size: ArtworkSize.header)
-                       },
-                       title: detail.name, detail: PageHeader.songs(detail.tracks.count, detail.description),
-                       tracks: detail.tracks, downloadKey: "saved:\(id)")
-            Section(heading: "Songs") {
+        TintedPage(title: detail.name, tint: tint) {
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(art: .cover(detail.summary.coverTrackID.flatMap {
+                               settings.api.artworkURL(for: $0, size: ArtworkSize.header)
+                           }),
+                           title: detail.name, detail: PageArt.songs(detail.tracks.count, detail.description),
+                           tracks: detail.tracks, downloadKey: "saved:\(id)", tint: $tint) {
+                    DownloadAllButton(tracks: detail.tracks, key: "saved:\(id)")
+                    if isBusy {
+                        ProgressView()
+                            .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
+                            .accessibilityLabel("Saving")
+                    } else {
+                        options(detail)
+                    }
+                }
+                tools(detail)
+            }
+        } rows: {
+            Group {
                 if detail.tracks.isEmpty {
                     Text("No songs yet. Add some from any song's menu.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(detail.tracks.indices, id: \.self) { index in
-                    TrackRow(queue: detail.tracks, index: index,
+                    TrackRow(queue: detail.tracks, index: index, showsDownload: !editMode.isEditing,
                              playlistEntry: PlaylistEntry(playlistID: id, index: index, count: detail.tracks.count))
                         .deleteDisabled(isBusy)
                         .moveDisabled(isBusy)
@@ -59,35 +84,47 @@ struct PlaylistDetailView: View {
             }
             .reefRow()
         }
-        .reefList()
+        .environment(\.editMode, $editMode)
         .refreshable(action: reload)
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            if isBusy {
-                ProgressView()
-                    .accessibilityLabel("Saving")
-            } else {
-                EditButton()
-                    .disabled(!state.isLoaded)
+    /// The playlist's own tools, as chips under its actions.
+    private func tools(_ detail: PlaylistDetail) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: ReefTheme.Gap.sm) {
+                ChipButton(title: "Add songs", systemImage: "plus", isSelected: false, action: openSearch)
+                    .accessibilityHint("Opens Search; each song's menu adds it to a playlist")
+                    .accessibilityIdentifier("playlist.add")
+                if !editMode.isEditing {
+                    ChipButton(title: "Edit", systemImage: "list.bullet", isSelected: false) {
+                        withAnimation { editMode = .active }
+                    }
+                    .disabled(detail.tracks.isEmpty)
+                    .accessibilityHint("Reorders and removes songs")
                     .accessibilityIdentifier("playlist.edit")
+                }
+                ChipButton(title: "Rename", systemImage: "pencil", isSelected: false, action: askForName)
+                    .accessibilityIdentifier("playlist.rename")
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu("Playlist Options", systemImage: "ellipsis.circle") {
-                Button("Rename…", systemImage: "pencil") {
-                    draftName = state.value?.name ?? ""
-                    isRenaming = true
-                }
-                Button("Delete Playlist…", systemImage: "trash", role: .destructive) {
-                    isConfirmingDelete = true
-                }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .disabled(isBusy)
+    }
+
+    private func options(_ detail: PlaylistDetail) -> some View {
+        PageMenu(identifier: "playlist.options") {
+            PageSongActions(tracks: detail.tracks)
+            Button("Rename…", systemImage: "pencil", action: askForName)
+            Button("Delete Playlist…", systemImage: "trash", role: .destructive) {
+                isConfirmingDelete = true
             }
-            .disabled(isBusy || !state.isLoaded)
-            .accessibilityIdentifier("playlist.options")
         }
+    }
+
+    private func askForName() {
+        draftName = state.value?.name ?? ""
+        isRenaming = true
     }
 
     private func reload() async {
@@ -141,15 +178,27 @@ struct AddToPlaylistSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Button("New Playlist…", systemImage: "plus") {
-                        newName = ""
-                        isNaming = true
+                Button {
+                    newName = ""
+                    isNaming = true
+                } label: {
+                    HStack(spacing: ReefTheme.Gap.md) {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(ReefTheme.muted)
+                            .frame(width: 56, height: 56)
+                            .background(ReefTheme.fill, in: RoundedRectangle(cornerRadius: ReefTheme.Radius.cover))
+                        Text("New Playlist…")
+                            .font(.callout)
+                        Spacer(minLength: 0)
                     }
-                    .disabled(playlists.isCreating || addingTo != nil)
+                    .contentShape(Rectangle())
                 }
-                .reefFormRow()
-                Section("Playlists") {
+                .buttonStyle(.plain)
+                .disabled(playlists.isCreating || addingTo != nil)
+                .accessibilityIdentifier("addTo.new")
+                .sheetRow()
+                Section {
                     switch playlists.summaries(on: settings.address) {
                     case .idle, .loading:
                         ProgressView()
@@ -168,6 +217,11 @@ struct AddToPlaylistSheet: View {
                                     Spacer()
                                     if addingTo == row.id {
                                         ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle")
+                                            .font(.title3)
+                                            .foregroundStyle(ReefTheme.muted)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -178,9 +232,11 @@ struct AddToPlaylistSheet: View {
                         }
                     }
                 }
-                .reefFormRow()
+                .sheetRow()
             }
-            .reefCanvas()
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(ReefTheme.sheet.ignoresSafeArea())
             .navigationTitle(tracks.count == 1 ? "Add “\(tracks[0].title)”" : "Add \(tracks.count) Songs")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -228,5 +284,15 @@ struct AddToPlaylistSheet: View {
                 add(to: created.id)
             }
         }
+    }
+}
+
+private extension View {
+    /// A row on a sheet: flat on its grey.
+    func sheetRow() -> some View {
+        listRowBackground(ReefTheme.sheet)
+            .listRowInsets(.vertical, 6)
+            .listRowSeparator(.hidden)
+            .listSectionSeparator(.hidden)
     }
 }

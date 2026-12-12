@@ -7,6 +7,8 @@ import Synchronization
 /// Every request is recorded, with its body, for assertions. Nothing touches the network or a real library.
 ///
 /// Queries with special behavior: `slow` answers after 1.5 s, `broken` always fails with 502, `flaky` fails once.
+/// New playlists too, by name: with `Slow` in it the answer takes six seconds, with `Refused` it is a 400, and with
+/// `Lost` the playlist is made but the answer is a 502.
 final class FixtureServer: Sendable {
     struct Request: Sendable, Equatable {
         let method: String
@@ -52,8 +54,10 @@ final class FixtureServer: Sendable {
     }
 
     private let state = Mutex(State())
+    private let homeDelay: Duration?
 
-    init(failNextDelete: Bool = false) {
+    init(failNextDelete: Bool = false, homeDelay: Duration? = nil) {
+        self.homeDelay = homeDelay
         state.withLock { $0.failNextDelete = failNextDelete }
     }
 
@@ -81,10 +85,16 @@ final class FixtureServer: Sendable {
         state.withLock { $0.requests.append(recorded) }
 
         if path.hasPrefix("/api/art/") || path.hasPrefix("/api/cover/") || !path.hasPrefix("/api/") {
-            return (200, Fixtures.png, "image/png")
+            return (200, Fixtures.drawsCovers ? Fixtures.cover(for: url.lastPathComponent) : Fixtures.png, "image/png")
         }
         if query["q"] == "slow" {
             try? await Task.sleep(for: .milliseconds(1500))
+        }
+        if path == "/api/home", let homeDelay {
+            try? await Task.sleep(for: homeDelay)
+        }
+        if method == "POST", path == "/api/playlists", (recorded.json?["name"] as? String)?.contains("Slow") == true {
+            try? await Task.sleep(for: .seconds(6))
         }
         let answer = state.withLock { state in
             Self.route(method, path, query: query, body: recorded.json, state: &state)
@@ -276,10 +286,12 @@ final class FixtureServer: Sendable {
                   !name.isEmpty else {
                 return .error(400, "name is required")
             }
+            if name.contains("Refused") { return .error(400, "That name can't be used") }
             let id = String(format: "%08x", 0xf1000000 + state.nextID)
             state.nextID += 1
             let playlist = Playlist(id: id, name: String(name.prefix(100)), tracks: [])
             state.playlists.insert(playlist, at: 0)
+            if name.contains("Lost") { return .error(502, "The connection dropped") }
             return .json(201, detail(playlist, state))
         case ("GET", "playlists", 2):
             let id = second

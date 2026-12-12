@@ -14,7 +14,7 @@ final class DownloadsHistoryUITests: XCTestCase {
     @MainActor
     func testDownloadASongFromItsRowThenDeleteItsCopyOnAndroid() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         search(app, "Tide")
         let row = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -43,7 +43,7 @@ final class DownloadsHistoryUITests: XCTestCase {
         app.buttons["Done"].tap()
 
         // Kept Songs: delete it from Android, cancelling once first.
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         app.buttons["library.kept"].tap()
         let kept = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(kept.waitForExistence(timeout: 10))
@@ -67,7 +67,7 @@ final class DownloadsHistoryUITests: XCTestCase {
         attach("deleted")
 
         // Back in Search, the song can be downloaded again.
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let again = app.buttons["track.download.fixAAAAAAA1"].firstMatch
         reveal(again, in: app)
         XCTAssertFalse(element(app, "track.downloaded.fixAAAAAAA1").exists)
@@ -76,7 +76,7 @@ final class DownloadsHistoryUITests: XCTestCase {
     @MainActor
     func testADeleteThatFailsSaysWhyAndKeepsTheCopy() throws {
         let app = launch(arguments: ["-ReefUITestDeleteFails"])
-        app.tabBars.buttons["Library"].tap()
+        app.buttons["tab.library"].tap()
         app.buttons["library.kept"].tap()
         let kept = app.buttons["track.fixKEPT0001"].firstMatch
         XCTAssertTrue(kept.waitForExistence(timeout: 10))
@@ -127,7 +127,7 @@ final class DownloadsHistoryUITests: XCTestCase {
     @MainActor
     func testRecentSearchesShowWhileTypingAndSearchAgain() throws {
         let app = launch()
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         search(app, "Tide")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
@@ -195,7 +195,7 @@ final class DownloadsHistoryUITests: XCTestCase {
 
     @MainActor
     private func openFromSuggestions(_ app: XCUIApplication, _ identifier: String) {
-        app.tabBars.buttons["Search"].tap()
+        app.buttons["tab.search"].tap()
         let field = searchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -330,7 +330,7 @@ final class DownloadsHistoryUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         var top = field.exists && field.isHittable ? field.frame.maxY + 8 : (bar.exists ? bar.frame.maxY : window.minY + 60)
         // Search pins its source and filter under the field.
-        for id in ["search.source", "search.filters"] {
+        for id in ["search.source", "search.filters", "home.filter.all", "library.category.songs"] {
             let pinned = app.descendants(matching: .any)[id].firstMatch
             if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
         }

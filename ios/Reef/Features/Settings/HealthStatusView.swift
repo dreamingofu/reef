@@ -31,23 +31,45 @@ struct HealthStatusView: View {
                 }
             }
             .accessibilityIdentifier("server.status")
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
-                Text("Search sources")
-                Text(catalog.names(of: health.providers, on: settings.address))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("server.sources")
+            sources(health.providers)
         }
+    }
+
+    /// The four sources Reef searches, each on or off on this server.
+    private func sources(_ on: [String]) -> some View {
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.lg) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Search sources")
+                    .font(.callout)
+                Text("Turned on or off on the Reef server.")
+                    .font(.footnote)
+                    .foregroundStyle(ReefTheme.muted)
+            }
+            ForEach(SourceCatalog.providerOrder, id: \.self) { key in
+                HStack(spacing: ReefTheme.Gap.md) {
+                    SourceLogo(key: key, size: 28)
+                    Text(catalog.names(of: [key], on: settings.address))
+                        .font(.callout)
+                    Spacer()
+                    Text(on.contains(key) ? "On" : "Off")
+                        .font(.footnote)
+                        .foregroundStyle(on.contains(key) ? AnyShapeStyle(.white) : AnyShapeStyle(ReefTheme.muted))
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Search sources on this server: \(catalog.names(of: on, on: settings.address))")
+        .accessibilityIdentifier("server.sources")
     }
 
     private func row(_ status: String, systemImage: String, tint: Color) -> some View {
         LabeledContent("Reef server") {
             Label(status, systemImage: systemImage)
                 .labelStyle(.titleAndIcon)
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(tint)
         }
+        .font(.callout)
         .accessibilityElement(children: .combine)
     }
 }

@@ -42,18 +42,20 @@ struct CardTile: View {
     private var match: Binding<SpotifyArtworkMatch?> { provenance ?? $ownMatch }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        // An artist's name is centred under the round portrait; everything else starts at the cover's edge.
+        VStack(alignment: isCircle ? .center : .leading, spacing: 2) {
             // On a shelf the cover is always its card's full square: long titles make the shelf taller, never a cover
             // smaller.
             let side = fillsWidth ? nil : CardWidth.value(for: typeSize)
             ArtworkView(url: artwork, identity: identity, artist: artist, cornerRadius: ReefTheme.Radius.cover,
                         isCircle: isCircle, provenance: match, upcoming: upcoming)
                 .frame(width: side, height: side)
+                .padding(.bottom, 6)
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(2)
-                .multilineTextAlignment(.leading)
+                .multilineTextAlignment(isCircle ? .center : .leading)
             if match.wrappedValue != nil || (subtitle?.isEmpty == false) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if match.wrappedValue != nil {
@@ -61,16 +63,16 @@ struct CardTile: View {
                     }
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.footnote)
+                            .foregroundStyle(ReefTheme.muted)
                             .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+                            .multilineTextAlignment(isCircle ? .center : .leading)
                     }
                 }
             }
         }
-        .frame(width: fillsWidth ? nil : CardWidth.value(for: typeSize), alignment: .topLeading)
-        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .topLeading)
+        .frame(width: fillsWidth ? nil : CardWidth.value(for: typeSize), alignment: isCircle ? .top : .topLeading)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: isCircle ? .top : .topLeading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .spotifyArtworkAccessibility(match.wrappedValue)
@@ -85,19 +87,8 @@ struct ShelfSection<Content: View, Accessory: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    heading
-                    Spacer()
-                    accessory()
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    heading
-                    accessory()
-                }
-            }
-            .padding(.horizontal)
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+            ShelfHeading(title: title, subtitle: subtitle, accessory: accessory)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     content()
@@ -107,17 +98,39 @@ struct ShelfSection<Content: View, Accessory: View>: View {
             .scrollIndicators(.hidden)
         }
     }
+}
+
+/// A shelf's bold name with what it is in small words over it, and its actions at the end of the row.
+struct ShelfHeading<Accessory: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let accessory: () -> Accessory
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom) {
+                heading
+                Spacer()
+                accessory()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                heading
+                accessory()
+            }
+        }
+        .padding(.horizontal)
+    }
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ReefTheme.muted)
             }
+            Text(title)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
         }
     }
 }
@@ -203,13 +216,13 @@ struct BrowseCardRow: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var displayScale
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 48
     let card: BrowseCard
     /// Runs on a tap, just before the page opens (Search dismisses its keyboard). Without it the row is a plain
     /// navigation link.
     var onSelect: (() -> Void)?
-    /// At accessibility text sizes, caps the art, bounds the subtitle to three lines and drops the decorative
-    /// chevron, so the text keeps the row's width (Search). Off, the row lays out as it always has.
+    /// At accessibility text sizes, caps the art and bounds the subtitle to three lines, so the text keeps the row's
+    /// width (Search).
     var adaptsToAccessibilityText = false
     @State private var artworkMatch: SpotifyArtworkMatch?
 
@@ -224,12 +237,6 @@ struct BrowseCardRow: View {
                         HStack(spacing: 8) {
                             label
                             Spacer(minLength: 0)
-                            if !adapts {
-                                Image(systemName: "chevron.forward")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityHidden(true)
-                            }
                         }
                         .contentShape(Rectangle())
                     }
@@ -259,11 +266,12 @@ struct BrowseCardRow: View {
                         provenance: $artworkMatch) {
                 // The same art, at the size of the page the row opens.
                 [ArtworkPreload(url: card.thumb, identity: .card(card), artist: .card(card),
-                                pixels: ArtworkPixels.bucket(side: PageHeader.maxArtSide, scale: displayScale))]
+                                pixels: ArtworkPixels.bucket(side: PageArt.maxSide, scale: displayScale))]
             }
                 .frame(width: side, height: side)
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title)
+                    .font(.callout)
                     .lineLimit(adapts ? nil : 2)
                 if artworkMatch != nil || card.subtitle != nil {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -272,9 +280,9 @@ struct BrowseCardRow: View {
                         }
                         if let subtitle = card.subtitle {
                             Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(adapts ? 3 : 2)
+                                .font(.footnote)
+                                .foregroundStyle(ReefTheme.muted)
+                                .lineLimit(adapts ? 3 : 1)
                         }
                     }
                 }

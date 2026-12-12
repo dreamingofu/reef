@@ -1,20 +1,19 @@
 import SwiftUI
 
-/// The listener's library on this server: a filter field, category chips, then liked and kept songs, playlists, the
-/// artists on those songs and the server library's newest albums, as a cover grid or rows.
+/// The listener's library on this server: liked and kept songs, playlists, the artists on those songs and the server
+/// library's newest albums in one list (or a cover grid), narrowed by the chips and by Search in the header.
 struct LibraryView: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(LibraryModel.self) private var library
     @Environment(PlaylistStore.self) private var playlists
     @Environment(KeepJobsModel.self) private var jobs
-    @Environment(\.openRoute) private var openRoute
+    @Environment(\.createPlaylist) private var createPlaylist
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var isNaming = false
-    @State private var newName = ""
     @State private var category = LibraryCategory.all
     @State private var query = ""
+    @State private var isSearching = false
     @SceneStorage("library.sort") private var sort = LibrarySort.original
-    @SceneStorage("library.layout") private var layout = LibraryLayout.grid
+    @SceneStorage("library.layout") private var layout = LibraryLayout.list
 
     var body: some View {
         let content = LibraryContent(playlists: playlists.summaries(on: settings.address),
@@ -23,392 +22,232 @@ struct LibraryView: View {
                                      albums: library.recentAlbums(on: settings.address),
                                      query: query, sort: sort)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
-                    SearchPillField(prompt: "Search your library", text: $query, identifier: "library.search")
-                    chips
+            LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.lg) {
+                controls(content)
+                if category == .all, !content.isSearching {
+                    KeepJobsCard()
                 }
-                sections(content)
+                failures(content)
+                items(content)
+                if category == .songs || (category == .all && content.isSearching) {
+                    songs(content)
+                }
+                if let words = emptyWords(content) {
+                    Text(words)
+                        .font(.subheadline)
+                        .foregroundStyle(ReefTheme.muted)
+                }
             }
             .padding(.horizontal)
-            .padding(.vertical, ReefTheme.Gap.sm)
+            .padding(.bottom, ReefTheme.Gap.lg)
         }
         .scrollDismissesKeyboard(.immediately)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
         .reefCanvas()
-        .navigationTitle("Library")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .navigationTitle("Your Library")
+        .toolbarVisibility(.hidden, for: .navigationBar)
         .refreshable(action: reload)
         .task(id: settings.address, reload)
-        .alert("New Playlist", isPresented: $isNaming) {
-            TextField("Name", text: $newName, prompt: .reefPrompt("Name"))
-                .accessibilityIdentifier("playlist.nameField")
-            Button("Cancel", role: .cancel) {}
-            Button("Create", action: create)
-                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RootHeader(title: "Your Library") {
+                Button(isSearching ? "Close Search" : "Search Your Library", systemImage: isSearching ? "xmark" : "magnifyingglass") {
+                    isSearching.toggle()
+                    if !isSearching { query = "" }
+                }
+                .accessibilityIdentifier("library.searchToggle")
+                Button("New Playlist", systemImage: "plus", action: createPlaylist)
+                    .disabled(playlists.isCreating)
+                    .accessibilityIdentifier("library.newPlaylist")
+            }
+            .labelStyle(.iconOnly)
+            .font(.title2)
+            .foregroundStyle(.white)
+            .buttonStyle(.reefIcon)
+            .padding(.leading)
+            .padding(.trailing, 6)
+            if isSearching {
+                SearchPillField(prompt: "Search your library", text: $query, identifier: "library.search",
+                                takesFocus: true)
+                    .padding(.horizontal)
+                    .padding(.bottom, ReefTheme.Gap.xs)
+            }
+            chips
         }
+        .background(ReefTheme.canvas)
     }
 
-    /// Grid or rows: always rows at accessibility text sizes, where two covers side by side can't hold their titles.
-    private var effectiveLayout: LibraryLayout {
-        typeSize.isAccessibilitySize ? .list : layout
-    }
-
-    /// A sideways row of chips; stacked at accessibility text sizes, so none is ever off to the side.
+    /// The kinds, as a sideways row; the one picked is followed by a cross that shows everything again. Stacked at
+    /// accessibility text sizes, so none is ever off to the side.
     @ViewBuilder
     private var chips: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 0) {
                 chipButtons
             }
+            .padding(.horizontal)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: ReefTheme.Gap.sm) {
                     chipButtons
                 }
+                .padding(.horizontal)
             }
             .scrollIndicators(.hidden)
-            .scrollClipDisabled()
         }
     }
 
-    /// Names only: how many there are is on the tiles and on the picked category's own line.
+    @ViewBuilder
     private var chipButtons: some View {
-        ForEach(LibraryCategory.allCases, id: \.self) { item in
+        if category != .all {
+            Button("Show Everything", systemImage: "xmark") { category = .all }
+                .labelStyle(.iconOnly)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(ReefTheme.surface, in: Circle())
+                .overlay(Circle().strokeBorder(ReefTheme.chipEdge, lineWidth: 1))
+                .buttonStyle(.reefIcon)
+                .padding(.horizontal, -6)
+                .accessibilityIdentifier("library.category.all")
+        }
+        ForEach(LibraryCategory.allCases.filter { $0 != .all }, id: \.self) { item in
             ChipButton(title: item.title, isSelected: category == item) {
-                category = item
+                category = category == item ? .all : item
             }
             .accessibilityIdentifier("library.category.\(item.rawValue)")
         }
     }
 
-    /// One category's line: how much of it there is, then how it's shown.
+    /// The order on the left; on the right how many there are of a kind, then list or grid.
     private func controls(_ content: LibraryContent) -> some View {
         HStack(spacing: 0) {
-            Text(content.summary(for: category))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("library.summary")
-            Spacer(minLength: ReefTheme.Gap.sm)
-            if category == .playlists, !content.isSearching {
-                newPlaylistButton
-            }
-            viewOptions
-        }
-        .padding(.vertical, -ReefTheme.Gap.sm)
-    }
-
-    /// The order and the layout, in one menu that checks what is on. Its icon is red while the order isn't the
-    /// server's own. No layout to pick at accessibility text sizes (always rows).
-    private var viewOptions: some View {
-        Menu {
-            Section("Sort by") {
+            Menu {
                 Picker("Sort by", selection: $sort) {
                     ForEach(LibrarySort.allCases, id: \.self) { option in
                         Text(option.title).tag(option)
                     }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: ReefTheme.Gap.sm) {
+                    Image(systemName: "arrow.up.arrow.down")
+                    Text(sort.title)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white)
+                .frame(minHeight: ReefTheme.minTap)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Sort by")
+            .accessibilityValue(sort.title)
+            .accessibilityIdentifier("library.sort")
+            Spacer(minLength: ReefTheme.Gap.sm)
+            if category != .all || content.isSearching {
+                Text(content.summary(for: category))
+                    .font(.footnote)
+                    .foregroundStyle(ReefTheme.muted)
+                    .accessibilityIdentifier("library.summary")
             }
             if !typeSize.isAccessibilitySize {
-                Section("Show as") {
-                    Picker("Show as", selection: $layout) {
-                        ForEach(LibraryLayout.allCases, id: \.self) { option in
-                            Label(option.title, systemImage: option.systemImage).tag(option)
-                        }
-                    }
+                Button(layout == .grid ? "Show as List" : "Show as Grid",
+                       systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2") {
+                    layout = layout == .grid ? .list : .grid
                 }
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.white)
+                .buttonStyle(.reefIcon)
+                .accessibilityIdentifier("library.layout")
+                .padding(.trailing, -ReefTheme.Gap.md)
             }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "slider.horizontal.3")
-                    .foregroundStyle(sort == .original ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(ReefTheme.accent))
-                Text("View options")
-                    .foregroundStyle(Color.secondary)
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(minHeight: ReefTheme.minTap)
-            .contentShape(Rectangle())
         }
-        .pickerStyle(.inline)
-        .menuOrder(.fixed)
-        .accessibilityLabel("View options")
-        .accessibilityValue("\(sort.title), \(effectiveLayout.title)")
-        .accessibilityIdentifier("library.viewOptions")
+        .padding(.vertical, -6)
+    }
+
+    // MARK: - What is in it
+
+    /// Grid or rows: always rows at accessibility text sizes, where three covers side by side can't hold their titles.
+    private var effectiveLayout: LibraryLayout {
+        typeSize.isAccessibilitySize ? .list : layout
     }
 
     @ViewBuilder
-    private func sections(_ content: LibraryContent) -> some View {
-        if category == .all {
-            if !content.isSearching {
-                collections(content)
-                KeepJobsCard()
+    private func items(_ content: LibraryContent) -> some View {
+        let items = content.items(for: category)
+        if effectiveLayout == .grid {
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
+                ForEach(items) { LibraryItemLink(item: $0, content: content, asTile: true) }
             }
-            playlistsSection(content)
-            if content.isSearching {
-                songsSection(content)
-                artistsSection(content)
-            }
-            albumsSection(content, asShelf: !content.isSearching)
         } else {
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                controls(content)
-                switch category {
-                case .all: EmptyView()
-                case .playlists: playlistsSection(content)
-                case .songs: songsSection(content)
-                case .artists: artistsSection(content)
-                case .albums: albumsSection(content, asShelf: false)
-                }
-            }
+            ForEach(items) { LibraryItemLink(item: $0, content: content, asTile: false) }
         }
     }
 
-    // MARK: - Collections
-
-    /// Liked and Kept, the two song lists, side by side.
-    private func collections(_ content: LibraryContent) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: ReefTheme.Gap.sm))
-            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.sm))
-        return layout {
-            NavigationLink(value: BrowseRoute.liked) {
-                CollectionTile(title: "Liked Songs", systemImage: "heart.fill",
-                               caption: LibraryContent.collectionCaption(content.liked))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("library.liked")
-            NavigationLink(value: BrowseRoute.kept) {
-                CollectionTile(title: "Kept Songs", systemImage: "arrow.down.circle.fill",
-                               caption: LibraryContent.collectionCaption(content.kept))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("library.kept")
-        }
-    }
-
-    // MARK: - Playlists
-
+    /// Liked and kept songs together, each once. Liked Songs and Kept Songs keep their own pages.
     @ViewBuilder
-    private func playlistsSection(_ content: LibraryContent) -> some View {
-        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-            if category == .all {
-                SectionTitle(title: "Playlists") {
-                    HStack(spacing: 0) {
-                        if !content.isSearching {
-                            newPlaylistButton
-                        }
-                        viewOptions
-                    }
-                    // The 44 pt targets reach into the space around the heading.
-                    .padding(.vertical, -ReefTheme.Gap.sm)
-                }
-            }
-            switch content.playlists {
-            case .idle, .loading:
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            case .failed(let message):
-                LoadFailedRow(message: message, retry: retry)
-            case .loaded:
-                let rows = content.filteredPlaylists
-                if effectiveLayout == .grid {
-                    LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
-                        ForEach(rows) { row in
-                            NavigationLink(value: BrowseRoute.localPlaylist(row.id)) {
-                                PlaylistTile(summary: row)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("playlist.\(row.id)")
-                        }
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            NavigationLink(value: BrowseRoute.localPlaylist(row.id)) {
-                                PlaylistRowLabel(summary: row)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, ReefTheme.Gap.sm)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("playlist.\(row.id)")
-                        }
-                    }
-                }
-                if rows.isEmpty {
-                    Text(content.isSearching ? "No playlists match “\(content.query)”."
-                                             : "No playlists yet. Make one with the plus button.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var newPlaylistButton: some View {
-        Button("New Playlist", systemImage: "plus") {
-            newName = ""
-            isNaming = true
-        }
-        .labelStyle(.iconOnly)
-        .font(.title3.weight(.semibold))
-        .foregroundStyle(ReefTheme.accent)
-        .buttonStyle(.reefIcon)
-        .disabled(playlists.isCreating)
-        .accessibilityIdentifier("library.newPlaylist")
-    }
-
-    // MARK: - Songs
-
-    /// Liked and kept songs together, each once, as one dense cover grid (or rows). Liked Songs and Kept Songs keep
-    /// their own pages, with Play and Shuffle, under All.
-    @ViewBuilder
-    private func songsSection(_ content: LibraryContent) -> some View {
+    private func songs(_ content: LibraryContent) -> some View {
         let tracks = content.filteredSongs
-        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-            if content.isSearching, category == .all {
-                SectionTitle("Songs")
+        if effectiveLayout == .grid {
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
+                ForEach(tracks.indices, id: \.self) { index in
+                    TrackTile(queue: tracks, index: index)
+                }
             }
-            if let message = content.songsFailure {
-                LoadFailedRow(message: message, retry: retry)
-            }
-            if tracks.isEmpty, content.songsPending {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            } else if tracks.isEmpty {
-                if content.songsFailure == nil {
-                    Text(content.isSearching ? "No songs match “\(content.query)”."
-                                             : "Like or keep a song from its menu and it shows up here.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else if effectiveLayout == .grid {
-                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
-                    ForEach(tracks.indices, id: \.self) { index in
-                        TrackTile(queue: tracks, index: index)
-                    }
-                }
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(tracks.indices, id: \.self) { index in
-                        TrackRow(queue: tracks, index: index)
-                            .padding(.vertical, ReefTheme.Gap.xs)
-                    }
-                }
+        } else {
+            ForEach(tracks.indices, id: \.self) { index in
+                TrackRow(queue: tracks, index: index)
             }
         }
     }
 
-    // MARK: - Artists
-
+    /// A list that failed says so, with Retry, and the others still show; one on its way shows a spinner.
     @ViewBuilder
-    private func artistsSection(_ content: LibraryContent) -> some View {
-        let artists = content.filteredArtists
-        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-            if category == .all {
-                SectionTitle("Artists")
+    private func failures(_ content: LibraryContent) -> some View {
+        let shows = { (kinds: Set<LibraryCategory>) in category == .all || kinds.contains(category) }
+        if shows([.playlists]), case .failed(let message) = content.playlists {
+            LoadFailedRow(message: message, retry: retry)
+        }
+        if shows([.songs, .artists]), let message = content.songsFailure {
+            LoadFailedRow(message: message, retry: retry)
+        }
+        if shows([.albums]), case .failed(let message) = content.albums {
+            LoadFailedRow(message: message) {
+                let api = settings.api
+                Task { await library.loadRecentAlbums(using: api) }
             }
-            // A failed list says so (with Retry) and the other list's artists still show.
-            if let message = content.songsFailure {
-                LoadFailedRow(message: message, retry: retry)
-            }
-            if artists.isEmpty, content.songsPending {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            } else if artists.isEmpty {
-                if content.songsFailure == nil {
-                    Text(content.isSearching ? "No artists match “\(content.query)”."
-                                             : "Artists from your liked and kept songs show here.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else if effectiveLayout == .grid {
-                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
-                    ForEach(artists) { artist in
-                        LibraryArtistLink(artist: artist, artwork: artwork(artist), asTile: true)
-                    }
-                }
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(artists) { artist in
-                        LibraryArtistLink(artist: artist, artwork: artwork(artist), asTile: false)
-                    }
-                }
-            }
+        }
+        if content.isPending(category) {
+            ProgressView()
+                .frame(maxWidth: .infinity)
         }
     }
 
-    private func artwork(_ artist: LibraryArtist) -> URL? {
-        settings.api.artworkURL(for: artist.coverTrackID, size: ArtworkSize.card)
-    }
-
-    // MARK: - Albums
-
-    /// Navidrome's newest albums. Reef has no page for library albums, so they're shown, not opened.
-    @ViewBuilder
-    private func albumsSection(_ content: LibraryContent, asShelf: Bool) -> some View {
-        let albums = content.filteredAlbums
-        switch content.albums {
-        case .idle, .loading:
-            if !asShelf {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            }
-        case .failed(let message):
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                SectionTitle("Recently Added")
-                LoadFailedRow(message: message) {
-                    let api = settings.api
-                    Task { await library.loadRecentAlbums(using: api) }
-                }
-            }
-        case .loaded where albums.isEmpty:
-            if !asShelf {
-                Text(content.isSearching ? "No albums match “\(content.query)”."
-                                         : "Albums added to the server's library show here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        case .loaded:
-            if asShelf {
-                ShelfSection(title: "Recently Added", subtitle: "New in your library") {
-                    ForEach(albums) { album in
-                        albumTile(album)
-                    }
-                }
-                .padding(.horizontal, -16)
-            } else {
-                VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                    if category == .all {
-                        SectionTitle("Recently Added")
-                    }
-                    if effectiveLayout == .grid {
-                        LazyVGrid(columns: gridColumns, alignment: .leading, spacing: ReefTheme.Gap.lg) {
-                            ForEach(albums) { album in
-                                albumTile(album, fillsWidth: true)
-                            }
-                        }
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(albums) { album in
-                                AlbumRowLabel(artwork: cover(album), album: album)
-                            }
-                        }
-                    }
-                }
-            }
+    /// What to say where a kind has nothing (more) to show.
+    private func emptyWords(_ content: LibraryContent) -> String? {
+        guard !content.isPending(category), content.failure(of: category) == nil else { return nil }
+        let count = category == .all ? content.items(for: .all).count + (content.isSearching ? content.filteredSongs.count : 0)
+            : content.count(of: category) ?? 0
+        guard count == 0 else { return nil }
+        if content.isSearching {
+            let kind = category == .all ? "Nothing in your library matches" : "No \(category.title.lowercased()) match"
+            return "\(kind) “\(content.query)”."
         }
-    }
-
-    private func albumTile(_ album: RecentAlbum, fillsWidth: Bool = false) -> some View {
-        LibraryAlbumTile(album: album, artwork: cover(album), fillsWidth: fillsWidth)
-    }
-
-    private func cover(_ album: RecentAlbum) -> URL? {
-        album.cover.map { settings.api.coverURL(for: $0, size: ArtworkSize.card) }
+        return switch category {
+        case .all: nil
+        case .playlists: "No playlists yet. Make one with the plus button."
+        case .songs: "Like or keep a song from its menu and it shows up here."
+        case .artists: "Artists from your liked and kept songs show here."
+        case .albums: "Albums added to the server's library show here."
+        }
     }
 
     private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 100), spacing: ReefTheme.Gap.md, alignment: .top)]
+        Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
     }
 
     // MARK: - Loading
@@ -425,14 +264,33 @@ struct LibraryView: View {
     private func retry() {
         Task { await reload() }
     }
+}
 
-    private func create() {
-        let api = settings.api
-        let name = newName
-        Task {
-            if let created = await playlists.create(named: name, using: api) {
-                openRoute(.localPlaylist(created.id))
-            }
+/// One thing in the library besides a song.
+enum LibraryItem: Identifiable, Hashable {
+    case liked
+    case kept
+    case playlist(PlaylistSummary)
+    case artist(LibraryArtist)
+    case album(RecentAlbum)
+
+    var id: String {
+        switch self {
+        case .liked: "liked"
+        case .kept: "kept"
+        case .playlist(let playlist): "playlist:\(playlist.id)"
+        case .artist(let artist): "artist:\(artist.id)"
+        case .album(let album): "album:\(album.id)"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .liked: "Liked Songs"
+        case .kept: "Kept Songs"
+        case .playlist(let playlist): playlist.name
+        case .artist(let artist): artist.name
+        case .album(let album): album.name
         }
     }
 }
@@ -502,6 +360,47 @@ struct LibraryContent {
     }
 
     var isSearching: Bool { !query.isEmpty }
+
+    /// What a kind shows besides songs: liked and kept songs first, pinned whatever the order, then playlists, artists and
+    /// albums (or all of those by name).
+    func items(for category: LibraryCategory) -> [LibraryItem] {
+        let playlists = filteredPlaylists.map(LibraryItem.playlist)
+        let artists = filteredArtists.map(LibraryItem.artist)
+        let albums = filteredAlbums.map(LibraryItem.album)
+        switch category {
+        case .all:
+            let pinned = [LibraryItem.liked, .kept].filter { matches($0.name) }
+            return pinned + sorted(playlists + artists + albums, by: \.name)
+        case .playlists: return playlists
+        case .songs: return []
+        case .artists: return artists
+        case .albums: return albums
+        }
+    }
+
+    /// A kind's lists are still on their way (for everything: none of them has answered).
+    func isPending(_ category: LibraryCategory) -> Bool {
+        switch category {
+        case .all: Self.isPending(playlists) && songsPending && Self.isPending(albums)
+        case .playlists: Self.isPending(playlists)
+        case .songs, .artists: songsPending && liked.value == nil && kept.value == nil
+        case .albums: Self.isPending(albums)
+        }
+    }
+
+    /// Why a kind's lists didn't load.
+    func failure(of category: LibraryCategory) -> String? {
+        func message<Value>(_ state: LoadState<Value>) -> String? {
+            if case .failed(let message) = state { return message }
+            return nil
+        }
+        return switch category {
+        case .all: message(playlists) ?? songsFailure ?? message(albums)
+        case .playlists: message(playlists)
+        case .songs, .artists: songsFailure
+        case .albums: message(albums)
+        }
+    }
 
     var filteredPlaylists: [PlaylistSummary] {
         sorted((playlists.value ?? []).filter { matches($0.name) }, by: \.name)
@@ -658,47 +557,105 @@ struct LibraryArtist: Identifiable, Hashable {
     }
 }
 
-/// Liked or Kept: its mark, its name and its count on a matte surface.
-private struct CollectionTile: View {
-    let title: String
-    let systemImage: String
-    let caption: String
-    @ScaledMetric(relativeTo: .title2) private var iconWidth: CGFloat = 28
+/// One library item as a row or a grid tile that opens its page. Albums are shown, not opened (Reef has no library album
+/// page); artists show the photo kept for their page, else their Spotify portrait when matched.
+private struct LibraryItemLink: View {
+    @Environment(ServerSettings.self) private var settings
+    let item: LibraryItem
+    let content: LibraryContent
+    let asTile: Bool
+    @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
-        HStack(spacing: ReefTheme.Gap.sm) {
-            Image(systemName: systemImage)
-                .font(.title2)
-                .foregroundStyle(ReefTheme.accent)
-                .frame(width: iconWidth)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(caption)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+        Group {
+            switch item {
+            case .liked:
+                NavigationLink(value: BrowseRoute.liked) { label("Playlist · \(LibraryContent.collectionCaption(content.liked))") }
+                    .accessibilityIdentifier("library.liked")
+            case .kept:
+                NavigationLink(value: BrowseRoute.kept) { label("On Android · \(LibraryContent.collectionCaption(content.kept))") }
+                    .accessibilityIdentifier("library.kept")
+            case .playlist(let playlist):
+                NavigationLink(value: BrowseRoute.localPlaylist(playlist.id)) {
+                    label("Playlist · \(playlist.count == 1 ? "1 song" : "\(playlist.count) songs")")
+                }
+                .accessibilityIdentifier("playlist.\(playlist.id)")
+            case .artist(let artist):
+                NavigationLink(value: artist.route) { label("Artist · \(artist.songsText)") }
+                    .accessibilityIdentifier("library.artist.\(artist.id)")
+            case .album(let album):
+                label(["Album", album.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .accessibilityIdentifier("library.album.\(album.id)")
             }
-            .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
         }
-        .padding(ReefTheme.Gap.md)
-        .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity)
-        .reefSurface(radius: ReefTheme.Radius.control)
+        .buttonStyle(.plain)
+        .contextMenu {
+            SpotifyArtworkMenuSection(match: artworkMatch)
+        }
+    }
+
+    private func label(_ details: String) -> some View {
+        Group {
+            if asTile {
+                VStack(alignment: .leading, spacing: 2) {
+                    art
+                        .padding(.bottom, 4)
+                    Text(item.name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(2)
+                    meta(details, lines: 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                HStack(spacing: ReefTheme.Gap.md) {
+                    art
+                        .frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name)
+                            .font(.callout)
+                            .lineLimit(2)
+                        meta(details, lines: 1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .spotifyArtworkAccessibility(artworkMatch)
     }
-}
 
-/// A local playlist as a cover over its name and size.
-private struct PlaylistTile: View {
-    @Environment(ServerSettings.self) private var settings
-    let summary: PlaylistSummary
+    private func meta(_ details: String, lines: Int) -> some View {
+        HStack(spacing: 4) {
+            if artworkMatch != nil {
+                SpotifyGlyph()
+            }
+            Text(details)
+                .font(.footnote)
+                .foregroundStyle(ReefTheme.muted)
+                .lineLimit(lines)
+        }
+    }
 
-    var body: some View {
-        CardTile(artwork: summary.coverTrackID.flatMap { settings.api.artworkURL(for: $0, size: ArtworkSize.card) },
-                 title: summary.name,
-                 subtitle: summary.count == 1 ? "1 song" : "\(summary.count) songs", fillsWidth: true)
+    @ViewBuilder
+    private var art: some View {
+        switch item {
+        case .liked:
+            CollectionArt(kind: .liked)
+        case .kept:
+            CollectionArt(kind: .kept)
+        case .playlist(let playlist):
+            ArtworkView(url: playlist.coverTrackID.flatMap { settings.api.artworkURL(for: $0, size: ArtworkSize.card) })
+        case .artist(let artist):
+            ArtworkView(url: settings.api.artworkURL(for: artist.coverTrackID, size: ArtworkSize.card),
+                        identity: .artist(artist.name), artist: .tile(artist.artistID), isCircle: true,
+                        provenance: $artworkMatch)
+        case .album(let album):
+            ArtworkView(url: album.cover.map { settings.api.coverURL(for: $0, size: ArtworkSize.card) },
+                        identity: .album(title: album.name, artist: album.artist), provenance: $artworkMatch)
+        }
     }
 }
 
@@ -798,117 +755,6 @@ struct TrackTile: View {
     }
 }
 
-/// A library artist as a grid tile or a list row that opens its page; the photo kept for that page, else its Spotify
-/// portrait when matched.
-private struct LibraryArtistLink: View {
-    let artist: LibraryArtist
-    let artwork: URL?
-    let asTile: Bool
-    @State private var artworkMatch: SpotifyArtworkMatch?
-
-    var body: some View {
-        NavigationLink(value: artist.route) {
-            if asTile {
-                CardTile(artwork: artwork, identity: .artist(artist.name), artist: .tile(artist.artistID),
-                         title: artist.name,
-                         subtitle: artist.songsText, isCircle: true, fillsWidth: true, provenance: $artworkMatch)
-            } else {
-                ArtistRowLabel(artwork: artwork, artist: artist, artworkMatch: $artworkMatch)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("library.artist.\(artist.id)")
-        .contextMenu {
-            SpotifyArtworkMenuSection(match: artworkMatch)
-        }
-    }
-}
-
-/// A library album as a card; its Spotify cover when matched. Shown, not opened (Reef has no library album page).
-private struct LibraryAlbumTile: View {
-    let album: RecentAlbum
-    let artwork: URL?
-    let fillsWidth: Bool
-    @State private var artworkMatch: SpotifyArtworkMatch?
-
-    var body: some View {
-        CardTile(artwork: artwork, identity: .album(title: album.name, artist: album.artist), title: album.name,
-                 subtitle: album.detail, fillsWidth: fillsWidth, provenance: $artworkMatch)
-            .contextMenu {
-                SpotifyArtworkMenuSection(match: artworkMatch)
-            }
-    }
-}
-
-private struct ArtistRowLabel: View {
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
-    let artwork: URL?
-    let artist: LibraryArtist
-    @Binding var artworkMatch: SpotifyArtworkMatch?
-
-    var body: some View {
-        HStack(spacing: ReefTheme.Gap.md) {
-            ArtworkView(url: artwork, identity: .artist(artist.name), artist: .tile(artist.artistID), isCircle: true,
-                        provenance: $artworkMatch)
-                .frame(width: artSide, height: artSide)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(artist.name)
-                    .foregroundStyle(.primary)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if artworkMatch != nil {
-                        SpotifyGlyph()
-                    }
-                    Text(artist.songsText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        .padding(.vertical, ReefTheme.Gap.sm)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .spotifyArtworkAccessibility(artworkMatch)
-    }
-}
-
-private struct AlbumRowLabel: View {
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
-    let artwork: URL?
-    let album: RecentAlbum
-    @State private var artworkMatch: SpotifyArtworkMatch?
-
-    var body: some View {
-        HStack(spacing: ReefTheme.Gap.md) {
-            ArtworkView(url: artwork, identity: .album(title: album.name, artist: album.artist),
-                        provenance: $artworkMatch)
-                .frame(width: artSide, height: artSide)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(album.name)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if artworkMatch != nil {
-                        SpotifyGlyph()
-                    }
-                    Text(album.detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, ReefTheme.Gap.sm)
-        .accessibilityElement(children: .combine)
-        .spotifyArtworkAccessibility(artworkMatch)
-        .contextMenu {
-            SpotifyArtworkMenuSection(match: artworkMatch)
-        }
-    }
-}
-
 extension RecentAlbum {
     /// Artist and year.
     var detail: String {
@@ -916,45 +762,9 @@ extension RecentAlbum {
     }
 }
 
-/// Play and Shuffle for a list of songs, sharing the row: red and matte. Stacked when large text needs the width.
-struct PlayShuffleButtons: View {
-    @Environment(PlaybackController.self) private var playback
-    let tracks: [Track]
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: ReefTheme.Gap.sm) { buttons }
-            VStack(spacing: ReefTheme.Gap.sm) { buttons }
-        }
-        .disabled(tracks.isEmpty)
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
-        Button {
-            playback.play(tracks, startingAt: 0)
-        } label: {
-            Label("Play", systemImage: "play.fill")
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.reefProminent)
-        .accessibilityIdentifier("page.play")
-        Button {
-            guard let start = tracks.indices.randomElement() else { return }
-            playback.setShuffle(true)
-            playback.play(tracks, startingAt: start)
-        } label: {
-            Label("Shuffle", systemImage: "shuffle")
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.reefQuiet)
-        .accessibilityIdentifier("page.shuffle")
-    }
-}
-
 struct PlaylistRowLabel: View {
     @Environment(ServerSettings.self) private var settings
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 56
     let summary: PlaylistSummary
 
     var body: some View {
@@ -963,11 +773,12 @@ struct PlaylistRowLabel: View {
                 .frame(width: artSide, height: artSide)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.name)
+                    .font(.callout)
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                 Text(summary.count == 1 ? "1 song" : "\(summary.count) songs")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(ReefTheme.muted)
             }
         }
     }
@@ -979,7 +790,7 @@ struct KeptSongsView: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        SongListView(state: library.kept(on: settings.address), title: "Kept Songs",
+        SongListView(state: library.kept(on: settings.address), title: "Kept Songs", art: .kept,
                      emptyTitle: "Nothing Kept Yet",
                      emptyText: "Download a song to Android from its row or menu to keep it on your server.",
                      deletesKept: true, reload: reload)
@@ -996,7 +807,7 @@ struct LikedSongsView: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        SongListView(state: library.liked(on: settings.address), title: "Liked Songs",
+        SongListView(state: library.liked(on: settings.address), title: "Liked Songs", art: .liked,
                      emptyTitle: "No Liked Songs", emptyText: "Like a song from its menu and it shows up here.",
                      reload: reload)
     }
@@ -1010,6 +821,7 @@ private struct SongListView: View {
     @Environment(ServerSettings.self) private var settings
     let state: LoadState<[Track]>
     let title: String
+    let art: CollectionArt.Kind
     let emptyTitle: String
     let emptyText: String
     /// The kept list: each row can be deleted from Android (a swipe, or its menu).
@@ -1032,29 +844,29 @@ private struct SongListView: View {
                 ContentUnavailableView(emptyTitle, systemImage: "music.note", description: Text(emptyText))
                     .statePage()
             case .loaded(let tracks):
-                List {
-                    PlayShuffleButtons(tracks: tracks)
-                        .buttonStyle(.borderless)
-                        .listRowSeparator(.hidden)
-                        .reefRow()
-                    Section(heading: tracks.count == 1 ? "1 song" : "\(tracks.count) songs") {
-                        ForEach(tracks.indices, id: \.self) { index in
-                            TrackRow(queue: tracks, index: index)
-                                .reefRow()
-                                .swipeActions {
-                                    if deletesKept, tracks[index].sourceKey != "nd" {
-                                        Button("Delete from Android", systemImage: "trash", role: .destructive) {
-                                            deleteKept(tracks[index])
-                                        }
-                                        .disabled(library.pendingDelete != nil)
+                TintedPage(title: title, tint: art.tint) {
+                    PageHeader(art: .collection(art), title: title,
+                               detail: PageArt.songs(tracks.count, deletesKept ? "Saved on your Android server" : nil),
+                               tracks: tracks) {
+                        PageMenu { PageSongActions(tracks: tracks) }
+                    }
+                } rows: {
+                    ForEach(tracks.indices, id: \.self) { index in
+                        TrackRow(queue: tracks, index: index)
+                            .reefRow()
+                            .swipeActions {
+                                if deletesKept, tracks[index].sourceKey != "nd" {
+                                    Button("Delete from Android", systemImage: "trash", role: .destructive) {
+                                        deleteKept(tracks[index])
                                     }
+                                    .disabled(library.pendingDelete != nil)
                                 }
-                        }
+                            }
                     }
                 }
             }
         }
-        .reefList()
+        .background(ReefTheme.canvas.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await reload() }

@@ -10,14 +10,31 @@ final class HomeModel {
     var message: String?
     private var stateServer: ServerAddress?
     @ObservationIgnored private var loadGeneration = 0
+    /// The request on its way, shared by everyone who asks meanwhile.
+    @ObservationIgnored private var request: (server: ServerAddress, task: Task<Void, Never>)?
+    /// The app's one `loadUntilReady`: no page owns it, so leaving one never ends it.
+    @ObservationIgnored private var run: Task<Void, Never>?
     @ObservationIgnored private var radioGeneration = 0
 
     func feed(on server: ServerAddress) -> LoadState<HomeFeed> {
         stateServer == server ? feed : .loading
     }
 
+    /// Asks for Home now (or waits for the answer already on its way) and keeps asking until it is ready, whichever
+    /// page shows. Called for every server and on every return to Home.
+    func refresh(using api: ReefAPI) {
+        run?.cancel()
+        run = Task { await loadUntilReady(using: api) }
+    }
+
+    /// For Search, whose tiles are Home's: asks again only when the last answer was a failure.
+    func recover(using api: ReefAPI) {
+        guard case .failed = feed(on: api.server) else { return }
+        refresh(using: api)
+    }
+
     /// Loads Home, and again after each of `pauses` while the server says it is still filling it (a first build, or
-    /// Spotify's playlists being read and linked). Ends when the view goes away or the server changes.
+    /// Spotify's playlists being read and linked). Ends when it is cancelled or the server changes.
     func loadUntilReady(using api: ReefAPI,
                         pauses: [Duration] = [.seconds(8), .seconds(15), .seconds(30), .seconds(60)]) async {
         await load(using: api)
@@ -33,7 +50,20 @@ final class HomeModel {
         }
     }
 
+    /// One request at a time per server: asked again before the answer, this waits for that one. The answer counts
+    /// even when whoever asked has left.
     func load(using api: ReefAPI) async {
+        if let request, request.server == api.server {
+            await request.task.value
+            return
+        }
+        request?.task.cancel()
+        let task = Task { await fetch(using: api) }
+        request = (api.server, task)
+        await task.value
+    }
+
+    private func fetch(using api: ReefAPI) async {
         loadGeneration += 1
         let generation = loadGeneration
         if stateServer != api.server {
@@ -50,7 +80,9 @@ final class HomeModel {
         } catch {
             result = .failed(ReefAPIError.message(for: error))
         }
+        // Another server's request took over: this answer is nobody's.
         guard generation == loadGeneration, stateServer == api.server, !Task.isCancelled else { return }
+        request = nil
         if case .failed = result, feed.isLoaded { return }
         feed = result
     }
