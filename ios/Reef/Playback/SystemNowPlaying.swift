@@ -84,9 +84,9 @@ final class SystemNowPlaying: NowPlayingPublishing {
 /// The lock-screen cover for the URL showing now. A cover that arrives after the track changed (or after the
 /// server changed, which changes the URL and the loader's epoch) is dropped; a cached cover shows at once.
 ///
-/// With the track's identity and a resolver, Spotify's art of the same song replaces the cover once its image has
-/// loaded (a late cover never replaces it), under the same guards plus the resolver's epoch: Spotify switched off
-/// or the server changed brings the cover back.
+/// With the track's identity and a resolver, Spotify's art of the same song may show instead, chosen once per track as
+/// in every other view (`ArtworkRace`): a cover already on the lock screen is not replaced. The same guards hold plus
+/// the resolver's epoch: Spotify switched off or the server changed brings the cover back.
 @MainActor
 final class NowPlayingArtwork {
     /// The decode size for the lock screen and Control Center (the cover is asked for at 600 px).
@@ -133,28 +133,33 @@ final class NowPlayingArtwork {
             return image
         }
         image = url.flatMap { loader.cached($0, pixels: Self.pixels) }
-        let fallback = image == nil ? url : nil
-        guard fallback != nil || identity != nil else { return image }
+        let showsCover = image != nil
+        guard !showsCover || identity != nil, url != nil || identity != nil else { return image }
         let epoch = epoch
         let spotifyEpoch = spotifyEpoch
         task = Task { [weak self, loader] in
-            var showsSpotify = false
-            await ArtworkRace.run(fallback: fallback, identity: identity, loader: loader, resolver: resolver,
-                                  pixels: Self.pixels) { loaded in
-                guard let self, !Task.isCancelled, !showsSpotify, self.url == url, self.identity == identity,
-                      self.epoch == epoch, loader.epoch == epoch, let loaded
-                else { return }
-                self.image = loaded
-                onLoad(loaded)
-            } preferredLoaded: { outcome in
-                guard let self, !Task.isCancelled, self.url == url, self.identity == identity, self.epoch == epoch,
-                      loader.epoch == epoch, let resolver, resolver.epoch == spotifyEpoch, resolver.isAvailable,
-                      case .shown(let match, let loaded) = outcome
-                else { return }
-                showsSpotify = true
-                self.image = loaded
-                self.match = match
-                onLoad(loaded)
+            if showsCover, let identity, let resolver {
+                // Ready for the next time this song plays.
+                _ = await ArtworkRace.preferred(identity, loader: loader, resolver: resolver, pixels: Self.pixels) {
+                    .speculative
+                }
+            } else {
+                await ArtworkRace.run(cover: ArtworkCover(url: url), identity: identity, loader: loader,
+                                      resolver: resolver, pixels: Self.pixels) { winner in
+                    guard let self, !Task.isCancelled, self.url == url, self.identity == identity,
+                          self.epoch == epoch, loader.epoch == epoch
+                    else { return }
+                    switch winner {
+                    case .cover(let loaded, _):
+                        self.image = loaded
+                        onLoad(loaded)
+                    case .spotify(let match, let loaded):
+                        guard let resolver, resolver.epoch == spotifyEpoch, resolver.isAvailable else { return }
+                        self.image = loaded
+                        self.match = match
+                        onLoad(loaded)
+                    }
+                }
             }
             if let self, !Task.isCancelled, self.url == url, self.identity == identity {
                 self.task = nil

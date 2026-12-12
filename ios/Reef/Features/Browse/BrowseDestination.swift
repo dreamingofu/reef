@@ -73,8 +73,12 @@ private struct SettingsToolbar: ViewModifier {
 /// short enough that a page leads with its tracks. With an `identity` the art may be Spotify's, and then a link
 /// under it says so.
 struct PageHeader: View {
+    /// The art's side on the widest page: what a row that opens a page loads ahead for.
+    static let maxArtSide: CGFloat = 132
+
     let artwork: URL?
     var identity: ArtworkIdentity?
+    var artist: ArtistReference?
     let title: String
     var subtitle: String?
     /// The artists `subtitle` names that have a page: it opens it, or lists them when there are several.
@@ -94,10 +98,10 @@ struct PageHeader: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.md))
                 : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
             layout {
-                ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover,
+                ArtworkView(url: artwork, identity: identity, artist: artist, cornerRadius: ReefTheme.Radius.cover,
                             isCircle: isCircle, provenance: $artworkMatch)
                     // A bit over a quarter of the page's width, between a thumbnail and a poster.
-                    .containerRelativeFrame(.horizontal) { width, _ in min(max(width * 0.28, 96), 132) }
+                    .containerRelativeFrame(.horizontal) { width, _ in min(max(width * 0.28, 96), Self.maxArtSide) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.title2.bold())

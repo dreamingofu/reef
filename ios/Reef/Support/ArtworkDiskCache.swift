@@ -3,7 +3,8 @@ import Darwin
 import Foundation
 
 /// Downloaded cover bytes kept across launches, in one private folder (Application Support/ReefArtwork: never
-/// backed up, readable after the first unlock). An actor, so reads, writes and trims never overlap.
+/// backed up, readable after the first unlock). An actor, so writes and trims never overlap; reads run beside them (an
+/// entry is replaced by a rename, so a reader sees the old one or the new one whole) and never wait for a write's sync.
 ///
 /// Entries are named by a digest of the server and image URL only (no URL, token or index on disk). The folder is
 /// opened once without following links and every entry is reached through it (`openat`, `renameat`, `unlinkat`),
@@ -96,8 +97,25 @@ actor ArtworkDiskCache {
         return digest.map { String(format: "%02x", $0) }.joined() + entrySuffix
     }
 
-    /// The stored bytes, or nil (missing, expired, too big, or not a plain private file).
-    func data(named name: String) -> Data? {
+    /// The stored bytes, or nil (missing, expired, too big, or not a plain private file). Off the caller's actor, and
+    /// without waiting for writes.
+    @concurrent
+    nonisolated func data(named name: String) async -> Data? {
+        if let data = contents(named: name) { return data }
+        if Self.isEntryName(name), let entry = plainFile(named: name), isExpired(entry.modified) {
+            await removeExpired(named: name)
+        }
+        return nil
+    }
+
+    private func removeExpired(named name: String) {
+        // Looked at again here: a write may have replaced it.
+        guard let entry = plainFile(named: name), isExpired(entry.modified) else { return }
+        remove(named: name)
+    }
+
+    /// `data(named:)` on the caller's thread, for the small indexes read once at launch.
+    nonisolated func contents(named name: String) -> Data? {
         guard Self.isEntryName(name) else { return nil }
         let file = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard file >= 0 else { return nil }
@@ -106,10 +124,7 @@ actor ArtworkDiskCache {
         guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { return nil }
         let size = Int(info.st_size)
         guard size > 0, size <= limits.maxEntryBytes else { return nil }
-        guard !isExpired(Self.modified(info)) else {
-            remove(named: name)
-            return nil
-        }
+        guard !isExpired(Self.modified(info)) else { return nil }
         var data = Data(count: size)
         var total = 0
         while total < size {
@@ -217,7 +232,7 @@ actor ArtworkDiskCache {
     }
 
     /// The entry if it is a plain file with one link, as seen without following links.
-    private func plainFile(named name: String) -> Entry? {
+    nonisolated private func plainFile(named name: String) -> Entry? {
         var info = stat()
         guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_nlink == 1
@@ -225,7 +240,7 @@ actor ArtworkDiskCache {
         return Entry(name: name, size: Int(info.st_size), modified: Self.modified(info))
     }
 
-    private func isExpired(_ modified: Date) -> Bool {
+    nonisolated private func isExpired(_ modified: Date) -> Bool {
         now().timeIntervalSince(modified) > limits.maxAge
     }
 

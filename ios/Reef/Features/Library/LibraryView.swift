@@ -723,18 +723,23 @@ struct TrackTile: View {
                 playback.play(queue, startingAt: index)
             } label: {
                 ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.card), identity: .track(track),
-                            cornerRadius: ReefTheme.Radius.cover, provenance: $artworkMatch)
-                    .overlay(alignment: .bottomTrailing) {
-                        if artworkMatch == nil, isCurrent {
-                            Image(systemName: "speaker.wave.2.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
-                                .background(ReefTheme.accent, in: Circle())
-                                .padding(6)
-                                .accessibilityHidden(true)
-                        }
+                            cornerRadius: ReefTheme.Radius.cover, provenance: $artworkMatch) {
+                    queue.following(index).map { track in
+                        ArtworkPreload(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.card),
+                                       identity: .track(track))
                     }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if artworkMatch == nil, isCurrent {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(ReefTheme.accent, in: Circle())
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(track.title), \(track.artist)")
@@ -793,7 +798,8 @@ struct TrackTile: View {
     }
 }
 
-/// A library artist as a grid tile or a list row that opens its page; its Spotify portrait when matched.
+/// A library artist as a grid tile or a list row that opens its page; the photo kept for that page, else its Spotify
+/// portrait when matched.
 private struct LibraryArtistLink: View {
     let artist: LibraryArtist
     let artwork: URL?
@@ -803,7 +809,8 @@ private struct LibraryArtistLink: View {
     var body: some View {
         NavigationLink(value: artist.route) {
             if asTile {
-                CardTile(artwork: artwork, identity: .artist(artist.name), title: artist.name,
+                CardTile(artwork: artwork, identity: .artist(artist.name), artist: .tile(artist.artistID),
+                         title: artist.name,
                          subtitle: artist.songsText, isCircle: true, fillsWidth: true, provenance: $artworkMatch)
             } else {
                 ArtistRowLabel(artwork: artwork, artist: artist, artworkMatch: $artworkMatch)
@@ -841,7 +848,8 @@ private struct ArtistRowLabel: View {
 
     var body: some View {
         HStack(spacing: ReefTheme.Gap.md) {
-            ArtworkView(url: artwork, identity: .artist(artist.name), isCircle: true, provenance: $artworkMatch)
+            ArtworkView(url: artwork, identity: .artist(artist.name), artist: .tile(artist.artistID), isCircle: true,
+                        provenance: $artworkMatch)
                 .frame(width: artSide, height: artSide)
             VStack(alignment: .leading, spacing: 2) {
                 Text(artist.name)

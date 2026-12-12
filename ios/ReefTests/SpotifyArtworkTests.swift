@@ -358,7 +358,7 @@ struct SpotifyArtworkTests {
 
     // MARK: Views
 
-    @Test func theCoverShowsFirstThenSpotifyArtOnceItsImageLoads() async throws {
+    @Test func aCoverThatShowsStaysAndSpotifyArtIsThereForTheNextView() async throws {
         let transport = ScriptedTransport(holding: true)
         let (loader, resolver) = Self.pair(transport)
         let slot = ArtworkSlot()
@@ -372,14 +372,16 @@ struct SpotifyArtworkTests {
         #expect(await transport.waitForPending(1))
         #expect(transport.answer(host: "i.scdn.co", status: 200, data: Self.png(.systemRed)))
         await task.value
-        #expect(try Self.color(of: slot.image) == .red)
-        #expect(slot.match == Self.match(Self.tideIdentity))
+        // Never swapped while it shows.
+        #expect(try Self.color(of: slot.image) == .teal)
+        #expect(slot.match == nil)
 
-        // Shown again later: Spotify art at once, no request.
+        // The next view of it: Spotify art at once, attributed, no request.
         let again = ArtworkSlot()
         let before = transport.requests.count
         await again.show(Self.cover, identity: Self.tideIdentity, using: loader, resolver: resolver, pixels: 64)
         #expect(try Self.color(of: again.image) == .red)
+        #expect(again.match == Self.match(Self.tideIdentity))
         #expect(transport.requests.count == before)
     }
 
@@ -442,21 +444,25 @@ struct SpotifyArtworkTests {
     @Test func aReplacedRequestsLateSpotifyArtNeverLands() async throws {
         let transport = ScriptedTransport(holding: true)
         let (loader, resolver) = Self.pair(transport)
-        transport.reply(host: "img.test", status: 200, data: Self.png(.systemTeal))
         transport.reply(host: "i.scdn.co", status: 200, data: Self.png(.systemRed))
         let band = ArtworkIdentity.artist("Band")!
         let slot = ArtworkSlot()
+        // Two covers still on their way, so each show's lookup is a view's and both are asked for.
         let first = Task { await slot.show(Self.cover, identity: Self.tideIdentity, using: loader, resolver: resolver, pixels: 64) }
-        #expect(await transport.waitForPending(1))
-        let second = Task { await slot.show(Self.cover, identity: band, using: loader, resolver: resolver, pixels: 64) }
-        #expect(await transport.waitForPending(2))
+        try #require(await transport.waitForPending(2))
+        let other = URL(string: "https://other.test/cover.png")!
+        let second = Task { await slot.show(other, identity: band, using: loader, resolver: resolver, pixels: 64) }
+        try #require(await transport.waitForPending(4))
         first.cancel()
-        #expect(transport.answer(status: 200, body: Self.matchBody(Self.tideIdentity)))
-        #expect(transport.answer(status: 404, body: #"{"error":"no_match"}"#))
-        await second.value
+        // The replaced request's match (and cover) answer first, then the second's miss and cover.
+        try #require(transport.answer(status: 200, body: Self.matchBody(Self.tideIdentity)))
+        try #require(transport.answer(host: "img.test", status: 200, data: Self.png(.systemRed)))
         await first.value
-        for _ in 0..<50 { await Task.yield() }
-        // The second (a miss) shows the cover; the first's match, answered for a replaced request, isn't shown.
+        #expect(slot.image == nil)
+        #expect(slot.match == nil)
+        try #require(transport.answer(status: 404, body: #"{"error":"no_match"}"#))
+        try #require(transport.answer(host: "other.test", status: 200, data: Self.png(.systemTeal)))
+        await second.value
         #expect(try Self.color(of: slot.image) == .teal)
         #expect(slot.match == nil)
     }
@@ -482,6 +488,9 @@ struct SpotifyArtworkTests {
         #expect(transport.requests.count == 1)
 
         clock.now += 11 * 60
+        // The first show asks again (its cover is in memory and stays); the next has Spotify's art.
+        #expect(try Self.color(of: await show().image) == .teal)
+        #expect(transport.requests.count == 2)
         let after = await show()
         #expect(try Self.color(of: after.image) == .red)
         #expect(after.match == Self.match(Self.tideIdentity))
@@ -555,10 +564,15 @@ struct SpotifyArtworkTests {
         let (loader, resolver) = Self.pair(transport)
         let artwork = NowPlayingArtwork(loader: loader, resolver: resolver)
         let delivered = Mutex<[UIImage]>([])
-        _ = artwork.show(Self.cover, identity: Self.tideIdentity) { image in delivered.withLock { $0.append(image) } }
+        // Nothing else to show: Spotify's art is delivered when it loads.
+        #expect(artwork.show(nil, identity: Self.tideIdentity) { image in delivered.withLock { $0.append(image) } } == nil)
         #expect(await Self.eventually { artwork.match != nil })
         #expect(try Self.color(of: artwork.image) == .red)
         #expect(try Self.color(of: delivered.withLock { $0.last }) == .red)
+        // Known and in memory, it comes before a cover that is in memory too.
+        _ = await loader.image(for: Self.cover, pixels: NowPlayingArtwork.pixels)
+        #expect(try Self.color(of: artwork.show(Self.cover, identity: Self.tideIdentity) { _ in }) == .red)
+        #expect(artwork.match != nil)
 
         resolver.sourcesDidChange(.off)
         let image = artwork.show(Self.cover, identity: Self.tideIdentity) { _ in }

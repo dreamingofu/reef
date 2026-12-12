@@ -1,5 +1,23 @@
 # Reef — handoff notes (resume on another machine)
 
+## iOS artwork speed and stability · 2026-12-12
+
+- Worktree `reef-artwork-speed`, branch `dreamingofu/reef-artwork-speed`, base `d74f8eb` (the refined UI-UX screens), one local commit on top (`git log -1`), not pushed. Implemented by Claude on `5f1d525` in Task `task_395c81302ccd` / Dispatch `ctx_7e4de46e8665` (then commit `97d4b5a`), rebased in Task `task_b8dd2efdadd9` / Dispatch `ctx_98abf2140ca6`, which releases writer ownership with its report. Awaiting the coordinator's acceptance. No backend, device or layout change.
+- Rebase: the one conflict was the page header in `BrowseDestination.swift`. It keeps `d74f8eb`'s relative cover size (28% of the width, 96 to 132 pt), 2 pt text spacing and artist credits, and passes the artist's page id to the art. A card row now loads its page art ahead for that header's largest size. The other views and tests merged without conflict and were read against both sides.
+- What changed (details in `ios/ARTWORK.md`):
+  1. Artist photos are chosen once per `UC…` id and kept per server (`ArtistPhotos`). The artist page's photo wins, on every surface that knows the id, before Spotify's portrait by name.
+  2. A picture on screen is never swapped for another. Art in memory shows at once (a smaller copy while the large one loads). An unknown Spotify match never holds a cover; a known one holds it at most 75 ms. Spotify art that arrives later shows in the next view, or in the same view after it left the screen. Attribution is unchanged.
+  3. Downloads run 6 at once, views before guesses; queued ones nobody waits for are dropped. Spotify guesses run one at a time and give way to views.
+  4. Decoded images publish before the disk write; disk reads no longer wait for writes.
+  5. Spotify matches survive launches (`ArtworkIndex`): 512 per server for 7 days, under digests, validated again when read, rechecked in the background after 30 min, erased by `spotify_off` or a source list without Spotify.
+  6. The next rows, cards, a card row's page art and the player's art load ahead (`ArtworkPreload`).
+- Size: views needing at most 128 px (the mini player) ask the server for 128, which it sends itself. 48 pt rows need 144 px at 3x and stay at 160, which the server redirects (`ART_TINY = 128` in `app.py`). Raising that limit to 160 is a possible backend follow-up.
+- Limitations: a song's first view usually shows the server's cover, not Spotify's. A Home or Library artist tile whose page or card was never seen has no photo by id yet, so it still shows Spotify's portrait or a song's cover until then. Views choose separately, so on a song's first play the row, the player and the lock screen can differ. No physical iPhone or real-network timing was measured.
+- Checks on the integrated tree, all on the iPhone 17 simulator (iOS 26.5, standard text) through `agent-workflow xcode test`: `-only-testing:ReefTests` plus `SpotifyArtworkUITests` (2) and `SearchExperienceUITests/testHomeShowsSpotifyArtWithoutTheSpotifyMark`. 458 Swift tests ran, the two opt-in live probes skipped, no failures; 3 UI tests passed, and the album, artist, player and Home captures show the refined layout with the right art. Result `/private/tmp/claude-501/s/409341075045/scratchpad/integrated.S8vmZw/result.xcresult`.
+- Checks before the rebase, not repeated: new behaviour was first seen failing (`ReefTests/ArtworkSpeedTests.swift`). `ArtworkSpeedTests` and `SpotifyArtworkTests` passed 10 repeats. Repeating `ArtworkCacheTests` in one process fails only `anOversizedDownloadIsCancelledInsteadOfReadToTheEnd`, an older test whose process-wide counter expects its first run. The Release build for generic iOS succeeded unsigned.
+- Not run: the other UI tests with the artwork change on top of `d74f8eb`.
+- Tests changed on purpose: the ones that expected a cover to turn into Spotify art while showing (unit, lock screen, Home card) and an artist known by id to take Spotify's portrait (search row, artist page).
+
 ## Native iPhone redesign · 2026-12-12
 
 - The owner chose Familiar Shelves for the native SwiftUI app. Dark appearance, red accents, and white type define the palette. Apple Music and Spotify set the quality bar. Playback, cross-source search, and library management carry equal priority. See `PRODUCT.md`, `ios/DESIGN.md`, and `ios/.impeccable/surfaces/reef-app-rootview-swift.md`.

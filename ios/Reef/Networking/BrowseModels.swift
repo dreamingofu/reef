@@ -206,7 +206,10 @@ struct ArtistPage: Decodable, Equatable, Sendable {
         }
     }
 
+    /// The id the page was asked for by.
     let id: String
+    /// The artist's own channel when the server names it; a "Topic" id asks for the same page.
+    let channelID: String?
     let name: String
     let thumb: URL?
     let description: String?
@@ -222,11 +225,13 @@ struct ArtistPage: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, name, thumb, description, songs, albums, singles, videos, related, blocked
         case songsPlaylistID = "songs_playlist_id"
+        case channelID = "channel_id"
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        channelID = try container.decodeIfPresent(String.self, forKey: .channelID).flatMap(BrowseID.artist)
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         thumb = try container.decodeArtwork(forKey: .thumb)
         description = try container.decodeIfPresent(String.self, forKey: .description)

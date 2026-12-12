@@ -57,8 +57,8 @@ struct ArtistView: View {
         PageStateView(state: model.state(for: .init(server: settings.address, id: id)),
                       failureTitle: "Artist Didn't Load", retry: retry) { artist in
             List {
-                PageHeader(artwork: artist.thumb, identity: .artist(artist.name), title: artist.name,
-                           detail: artist.description, isCircle: true, tracks: artist.songs)
+                PageHeader(artwork: artist.thumb, identity: .artist(artist.name), artist: .page(artist),
+                           title: artist.name, detail: artist.description, isCircle: true, tracks: artist.songs)
                 if artist.blocked {
                     Label("You've hidden this artist.", systemImage: "eye.slash")
                         .foregroundStyle(.secondary)
@@ -122,7 +122,7 @@ struct ArtistView: View {
             Section {
                 ShelfSection(title: title) {
                     ForEach(cards) { card in
-                        BrowseCardLink(card: card, artist: artist)
+                        BrowseCardLink(card: card, artist: artist, shelf: cards)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))

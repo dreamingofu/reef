@@ -13,24 +13,30 @@ struct CardWidth {
 struct CardTile: View {
     let artwork: URL?
     var identity: ArtworkIdentity?
+    var artist: ArtistReference?
     let title: String
     var subtitle: String?
     var isCircle = false
     /// Takes its column's width (grids) instead of a shelf card's fixed width.
     var fillsWidth = false
     var provenance: Binding<SpotifyArtworkMatch?>?
+    /// The cards after this one, loaded ahead.
+    var upcoming: (@MainActor () -> [ArtworkPreload])?
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var ownMatch: SpotifyArtworkMatch?
 
-    init(artwork: URL?, identity: ArtworkIdentity? = nil, title: String, subtitle: String? = nil,
-         isCircle: Bool = false, fillsWidth: Bool = false, provenance: Binding<SpotifyArtworkMatch?>? = nil) {
+    init(artwork: URL?, identity: ArtworkIdentity? = nil, artist: ArtistReference? = nil, title: String,
+         subtitle: String? = nil, isCircle: Bool = false, fillsWidth: Bool = false,
+         provenance: Binding<SpotifyArtworkMatch?>? = nil, upcoming: (@MainActor () -> [ArtworkPreload])? = nil) {
         self.artwork = artwork
         self.identity = identity
+        self.artist = artist
         self.title = title
         self.subtitle = subtitle
         self.isCircle = isCircle
         self.fillsWidth = fillsWidth
         self.provenance = provenance
+        self.upcoming = upcoming
     }
 
     private var match: Binding<SpotifyArtworkMatch?> { provenance ?? $ownMatch }
@@ -40,8 +46,8 @@ struct CardTile: View {
             // On a shelf the cover is always its card's full square: long titles make the shelf taller, never a cover
             // smaller.
             let side = fillsWidth ? nil : CardWidth.value(for: typeSize)
-            ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover, isCircle: isCircle,
-                        provenance: match)
+            ArtworkView(url: artwork, identity: identity, artist: artist, cornerRadius: ReefTheme.Radius.cover,
+                        isCircle: isCircle, provenance: match, upcoming: upcoming)
                 .frame(width: side, height: side)
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -131,6 +137,8 @@ struct BrowseCardLink: View {
     var queue: [Track] = []
     /// The artist an album card is by when the card itself doesn't say (an artist page's releases).
     var artist: String?
+    /// The shelf's cards: the ones after this one are loaded ahead.
+    var shelf: [BrowseCard] = []
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
@@ -161,11 +169,16 @@ struct BrowseCardLink: View {
     }
 
     private var tile: some View {
-        CardTile(artwork: artwork, identity: .card(card, artist: artist), title: card.title, subtitle: subtitle,
-                 isCircle: card.kind == .artist, provenance: $artworkMatch)
+        CardTile(artwork: artwork(card), identity: .card(card, artist: artist), artist: .card(card), title: card.title,
+                 subtitle: subtitle, isCircle: card.kind == .artist, provenance: $artworkMatch) {
+            guard let index = shelf.firstIndex(of: card) else { return [] }
+            return shelf.following(index, limit: ArtworkPreload.cardCount).map { card in
+                ArtworkPreload(url: artwork(card), identity: .card(card, artist: artist), artist: .card(card))
+            }
+        }
     }
 
-    private var artwork: URL? {
+    private func artwork(_ card: BrowseCard) -> URL? {
         if let track = card.track {
             return settings.api.artworkURL(for: track.id, size: ArtworkSize.card)
         }
@@ -189,6 +202,7 @@ struct BrowseCardLink: View {
 struct BrowseCardRow: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
     let card: BrowseCard
     /// Runs on a tap, just before the page opens (Search dismisses its keyboard). Without it the row is a plain
@@ -241,8 +255,12 @@ struct BrowseCardRow: View {
     private var label: some View {
         HStack(spacing: 12) {
             let side = adapts ? min(artSide, 56) : artSide
-            ArtworkView(url: card.thumb, identity: .card(card), isCircle: card.kind == .artist,
-                        provenance: $artworkMatch)
+            ArtworkView(url: card.thumb, identity: .card(card), artist: .card(card), isCircle: card.kind == .artist,
+                        provenance: $artworkMatch) {
+                // The same art, at the size of the page the row opens.
+                [ArtworkPreload(url: card.thumb, identity: .card(card), artist: .card(card),
+                                pixels: ArtworkPixels.bucket(side: PageHeader.maxArtSide, scale: displayScale))]
+            }
                 .frame(width: side, height: side)
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title)

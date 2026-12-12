@@ -1,9 +1,9 @@
 import Foundation
 
 /// Which cover URLs the artwork loader may fetch, and the same provider's larger cover when a view needs more
-/// pixels than the URL it was given. Only exact, known provider layouts are rewritten; anything else (Reef's own
-/// `/api/art` and `/api/cover`, which already carry a size, or any URL with a query, signature or credentials) is
-/// fetched as given.
+/// pixels than the URL it was given. Only exact, known provider layouts are rewritten, and the current server's own
+/// `/api/art` and `/api/cover` for a view small enough for the copies it keeps itself; anything else (or any other URL
+/// with a query, signature or credentials) is fetched as given.
 enum ArtworkSource {
     /// http(s) with a host and no user or password: never a file, data or custom-scheme URL.
     static func isFetchable(_ url: URL) -> Bool {
@@ -15,8 +15,11 @@ enum ArtworkSource {
         return true
     }
 
-    /// The URL to fetch for a view `pixels` wide.
-    static func effectiveURL(for url: URL, pixels: Int) -> URL {
+    /// The URL to fetch for a view `pixels` wide, while connected to `server`.
+    static func effectiveURL(for url: URL, pixels: Int, server: URL? = nil) -> URL {
+        if pixels <= serverCopySide, let server, let size = serverArtSize(of: url, server: server), size > serverCopySide {
+            return url.settingSize(serverCopySide)
+        }
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == "https",
               components.user == nil, components.password == nil, components.port == nil,
@@ -49,8 +52,37 @@ enum ArtworkSource {
         return components.url ?? url
     }
 
+    /// The same art of the same server in the sizes the app asks for (a row's cover and its page's), else nothing.
+    static func otherSizes(of url: URL, server: URL) -> [URL] {
+        guard let size = serverArtSize(of: url, server: server) else { return [] }
+        return [serverCopySide, ArtworkSize.row, ArtworkSize.card, ArtworkSize.header].filter { $0 != size }
+            .map { url.settingSize($0) }
+    }
+
+    /// The `size` of `<server>/api/art/<id>?size=N` (or `/api/cover/`), exactly that shape.
+    private static func serverArtSize(of url: URL, server: URL) -> Int? {
+        let text = url.absoluteString
+        let base = server.absoluteString
+        guard text.hasPrefix(base),
+              let match = text.dropFirst(base.count).wholeMatch(of: #/\/api\/(?:art|cover)\/[^\/?#]+\?size=(?<size>[0-9]{1,4})/#)
+        else { return nil }
+        return Int(match.output.size)
+    }
+
+    /// Art up to this size the server sends itself, from its memory (`app.ART_TINY`); larger art is a redirect to its
+    /// source, a second request to another host.
+    private static let serverCopySide = 128
     private static let spotifySmallSide = 300
     private static let deezerLargeSide = 1000
+}
+
+private extension URL {
+    /// This URL with `size=<size>` as its whole query.
+    func settingSize(_ size: Int) -> URL {
+        var components = URLComponents(url: self, resolvingAgainstBaseURL: false)
+        components?.percentEncodedQuery = "size=\(size)"
+        return components?.url ?? self
+    }
 }
 
 /// The pixel sizes covers are decoded at: a view asks for its side times the screen scale, rounded up to one of a
