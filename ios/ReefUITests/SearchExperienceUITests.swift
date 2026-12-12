@@ -268,7 +268,12 @@ final class SearchExperienceUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         let field = searchField(app)
         let bar = app.navigationBars.firstMatch
-        let top = field.exists && field.isHittable ? field.frame.maxY + 8 : (bar.exists ? bar.frame.maxY : window.minY + 60)
+        var top = field.exists && field.isHittable ? field.frame.maxY + 8 : (bar.exists ? bar.frame.maxY : window.minY + 60)
+        // Search pins its source and filter under the field.
+        for id in ["search.source", "search.filters"] {
+            let pinned = app.descendants(matching: .any)[id].firstMatch
+            if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
+        }
         var bottom = window.maxY - 100
         let player = app.buttons["miniPlayer.playPause"]
         if player.exists {

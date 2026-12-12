@@ -3,7 +3,7 @@ import SwiftUI
 /// The width of a card in a sideways shelf: wider at accessibility text sizes, so titles still fit.
 struct CardWidth {
     static func value(for size: DynamicTypeSize) -> CGFloat {
-        size.isAccessibilitySize ? 240 : 150
+        size.isAccessibilitySize ? 240 : 140
     }
 }
 
@@ -37,10 +37,14 @@ struct CardTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // On a shelf the cover is always its card's full square: long titles make the shelf taller, never a cover
+            // smaller.
+            let side = fillsWidth ? nil : CardWidth.value(for: typeSize)
             ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover, isCircle: isCircle,
                         provenance: match)
+                .frame(width: side, height: side)
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -77,7 +81,7 @@ struct ShelfSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack {
                     heading
                     Spacer()
                     accessory()
@@ -101,11 +105,11 @@ struct ShelfSection<Content: View, Accessory: View>: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.title3.bold())
+                .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -175,6 +179,8 @@ struct BrowseCardLink: View {
         case .artist: "Artist"
         case .track: "Song"
         }
+        // The server's own line may already start with the kind.
+        if let subtitle = card.subtitle, subtitle.hasPrefix(kind) { return subtitle }
         return [kind, card.subtitle].compactMap { $0 }.joined(separator: " · ")
     }
 }

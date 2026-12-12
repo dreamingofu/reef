@@ -28,14 +28,14 @@ struct AlbumView: View {
                     }
                     .reefRow()
                 }
-                Section("Songs") {
+                Section(heading: "Songs") {
                     ForEach(album.tracks.indices, id: \.self) { index in
                         TrackRow(queue: album.tracks, index: index, number: index + 1)
                     }
                 }
                 .reefRow()
             }
-            .reefCanvas()
+            .reefList()
             .refreshable(action: reload)
         }
         .navigationTitle("Album")
@@ -69,7 +69,7 @@ struct ArtistView: View {
                         .reefRow()
                 }
                 if !artist.songs.isEmpty {
-                    Section("Top Songs") {
+                    Section(heading: "Top Songs") {
                         ForEach(artist.songs.indices, id: \.self) { index in
                             TrackRow(queue: artist.songs, index: index)
                         }
@@ -82,7 +82,7 @@ struct ArtistView: View {
                 cardShelf("Albums", artist.albums.map(\.card), by: artist.name)
                 cardShelf("Singles & EPs", artist.singles.map(\.card), by: artist.name)
                 if !artist.videos.isEmpty {
-                    Section("Videos") {
+                    Section(heading: "Videos") {
                         ForEach(artist.videos.indices, id: \.self) { index in
                             TrackRow(queue: artist.videos, index: index)
                         }
@@ -91,7 +91,7 @@ struct ArtistView: View {
                 }
                 cardShelf("Fans Also Like", artist.related.map(\.card))
             }
-            .reefCanvas()
+            .reefList()
             .refreshable(action: reload)
         }
         .navigationTitle("Artist")
@@ -111,7 +111,8 @@ struct ArtistView: View {
                 }
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             }
-            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .reefRow()
         }
     }
 
@@ -135,7 +136,7 @@ struct RemotePlaylistView: View {
             List {
                 PageHeader(artwork: page.thumb, title: page.title ?? "Mix", subtitle: page.author,
                            detail: page.description, tracks: page.tracks, downloadKey: "public:\(id)")
-                Section("Songs") {
+                Section(heading: "Songs") {
                     if page.tracks.isEmpty {
                         Text("This playlist is empty.")
                             .foregroundStyle(.secondary)
@@ -146,7 +147,7 @@ struct RemotePlaylistView: View {
                 }
                 .reefRow()
             }
-            .reefCanvas()
+            .reefList()
             .refreshable(action: reload)
         }
         .navigationTitle("Playlist")
@@ -181,11 +182,12 @@ struct MoodView: View {
                     BrowseCardRow(card: card)
                         .reefRow()
                 }
-                .reefCanvas()
+                .reefList()
                 .refreshable(action: reload)
             }
         }
         .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
     }
 
@@ -215,11 +217,12 @@ struct QueryResultsView: View {
                     TrackRow(queue: tracks, index: index)
                         .reefRow()
                 }
-                .reefCanvas()
+                .reefList()
                 .refreshable(action: reload)
             }
         }
         .navigationTitle(query)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
     }
 

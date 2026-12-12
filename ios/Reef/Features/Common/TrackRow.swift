@@ -6,7 +6,7 @@ struct TrackRow: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(KeepJobsModel.self) private var jobs
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 48
     let queue: [Track]
     let index: Int
     /// Shown instead of the art (album pages).
@@ -16,22 +16,23 @@ struct TrackRow: View {
     /// Runs on a tap, just before the row plays (Search dismisses its keyboard); the menus never run it.
     var onSelect: (() -> Void)?
     /// At accessibility text sizes, caps the art, bounds the artist to two lines and moves the duration (or the
-    /// now-playing cue) to a line under it, so the text keeps the row's width (Search). Off, the row lays out as it
-    /// always has.
+    /// now-playing cue) to a line under it, so the text keeps the row's width (Search).
     var adaptsToAccessibilityText = false
     /// The Spotify match the row's art shows, while it does.
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     private var track: Track { queue[index] }
+    private var isCurrent: Bool { playback.currentTrack?.id == track.id }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             Button(action: play) {
                 HStack(spacing: 12) {
                     leading
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title.isEmpty ? "Untitled" : track.title)
-                            .foregroundStyle(track.isPlaceholder ? .secondary : .primary)
+                            .fontWeight(.medium)
+                            .foregroundStyle(titleStyle)
                             .lineLimit(stacksDuration ? 3 : 2)
                         HStack(spacing: 4) {
                             if artworkMatch != nil {
@@ -41,12 +42,22 @@ struct TrackRow: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(stacksDuration ? 2 : 1)
+                            // Beside the artist, so the title keeps the row's width on a compact phone.
+                            if !stacksDuration, let duration = track.duration {
+                                Text("· \(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))")
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                    .accessibilityLabel(Duration.seconds(duration)
+                                        .formatted(.time(pattern: .minuteSecond)))
+                            }
                         }
                         if stacksDuration {
                             trailing
                         }
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: ReefTheme.Gap.sm)
                     if !stacksDuration {
                         trailing
                     }
@@ -63,6 +74,8 @@ struct TrackRow: View {
             }
             TrackMenu(track: track, playlistEntry: playlistEntry, artworkMatch: number == nil ? artworkMatch : nil)
         }
+        // The menu's glyph, not its 44 pt frame, lines up with the page's edge.
+        .padding(.trailing, -ReefTheme.Gap.md)
         .contextMenu {
             TrackActions(track: track, playlistEntry: playlistEntry)
             SpotifyArtworkMenuSection(match: number == nil ? artworkMatch : nil)
@@ -87,7 +100,7 @@ struct TrackRow: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if playback.currentTrack?.id == track.id {
+        if isCurrent {
             Image(systemName: "speaker.wave.2.fill")
                 .foregroundStyle(.tint)
                 .accessibilityLabel("Now playing")
@@ -95,12 +108,18 @@ struct TrackRow: View {
             ProgressView(value: job.percent, total: 100)
                 .progressViewStyle(.circular)
                 .accessibilityLabel("Downloading to Android, \(Int(job.percent)) percent")
-        } else if let duration = track.duration {
+        } else if stacksDuration, let duration = track.duration {
             Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
                 .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// Red on the song that plays, which its speaker mark also says.
+    private var titleStyle: AnyShapeStyle {
+        if isCurrent { return AnyShapeStyle(ReefTheme.accent) }
+        return track.isPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
     }
 
     private var stacksDuration: Bool {
@@ -145,6 +164,7 @@ struct TrackMenu: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .tint(Color.secondary)
         .accessibilityLabel("More for \(track.title)")
         .accessibilityIdentifier("track.more.\(track.id)")
     }

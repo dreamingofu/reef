@@ -12,15 +12,19 @@ struct RootView: View {
         TabView(selection: Binding(get: { navigation.selection }, set: { navigation.select($0) })) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 BrowseStack { HomeView() }
+                    .reefTabPage()
             }
             Tab("Library", systemImage: "square.stack", value: AppTab.library) {
                 BrowseStack { LibraryView() }
+                    .reefTabPage()
             }
             Tab("Search", systemImage: "magnifyingglass", value: AppTab.search) {
                 BrowseStack(path: navigation.searchPath) { SearchView(model: search, entry: navigation.searchEntry) }
+                    .reefTabPage()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView(onServerChange: onServerChange, presentation: .tab)
+                    .reefTabPage()
             }
         }
         // Another server's pages make no sense: each tab starts over (the player is the app's, not a tab's).
@@ -30,11 +34,10 @@ struct RootView: View {
             navigation.searchPath.routes = []
             search.reset()
         }
-        // A hard edge under the (native, glass) tab bar and player: covers behind them tint them less.
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .tabViewBottomAccessory {
             MiniPlayerView(openNowPlaying: { sheet = .nowPlaying })
         }
+        .tint(ReefTheme.tabAccent)
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .nowPlaying:
@@ -54,6 +57,8 @@ struct RootView: View {
         .tint(ReefTheme.accent)
         .keptDeletionDialog()
         .storeAlerts()
+        // Reef is dark whatever the system appearance is, its sheets and alerts included.
+        .preferredColorScheme(.dark)
     }
 }
 

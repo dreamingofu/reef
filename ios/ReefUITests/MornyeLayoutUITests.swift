@@ -1,8 +1,9 @@
 import XCTest
 
-/// The Mornye-style layout's own behaviour, on fixtures: Home's header, current-track card and shortcuts, Library's
-/// chips, filter and layout, and the Settings tab.
-/// The screenshot test attaches light and dark captures of each main screen for visual review.
+/// The app's own layout, on fixtures: Home's header, current-track card and shortcuts, Library's chips, filter and
+/// layout, and the Settings tab.
+/// The screenshot test runs under a light system appearance, checks that every main screen is dark anyway, and
+/// attaches a capture of each for visual review.
 final class MornyeLayoutUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -203,60 +204,123 @@ final class MornyeLayoutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
     }
 
-    /// Light and dark captures of each main screen, attached to the result for visual review.
+    /// The full player, opened from the mini player and from Home's card, closes back to the same song and queue.
     @MainActor
-    func testCaptureMainScreensInLightAndDark() throws {
-        for appearance in [XCUIDevice.Appearance.light, .dark] {
-            XCUIDevice.shared.appearance = appearance
-            let mode = appearance == .dark ? "dark" : "light"
-            let app = launch()
-            XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
-            app.tabBars.buttons["Search"].tap()
-            search(app, "Tide")
-            XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
-            attach(app, "\(mode)-search")
-            app.buttons["track.fixAAAAAAA1"].firstMatch.tap()
-            app.tabBars.buttons["Home"].tap()
-            XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 5))
-            attach(app, "\(mode)-home")
-            app.swipeUp()
-            attach(app, "\(mode)-home-shelves")
-            // The album shelf draws its cards (it once laid out empty inside a nested lazy stack).
-            let newRelease = app.buttons["card.MPREfixturealbum01"].firstMatch
-            revealAbovePlayer(newRelease, in: app)
-            XCTAssertGreaterThan(newRelease.frame.height, 100)
-            attach(app, "\(mode)-home-newReleases")
-            app.tabBars.buttons["Library"].tap()
-            XCTAssertTrue(app.buttons["library.liked"].waitForExistence(timeout: 10))
-            attach(app, "\(mode)-library")
-            app.buttons["library.category.songs"].tap()
-            XCTAssertTrue(app.buttons["track.fixLIKE0001"].firstMatch.waitForExistence(timeout: 10))
-            attach(app, "\(mode)-library-songs")
-            app.tabBars.buttons["Settings"].tap()
-            XCTAssertTrue(app.textFields["server.address"].waitForExistence(timeout: 10))
-            attach(app, "\(mode)-settings")
-            app.tabBars.buttons["Home"].tap()
-            app.staticTexts["miniPlayer.title"].tap()
-            XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForExistence(timeout: 5))
-            attach(app, "\(mode)-nowPlaying")
-            app.buttons["nowPlaying.queue"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["queue.current"].firstMatch.waitForExistence(timeout: 5))
-            attach(app, "\(mode)-queue")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            app.buttons["nowPlaying.lyrics"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["First fixture line"].firstMatch.waitForExistence(timeout: 10))
-            attach(app, "\(mode)-lyrics")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            app.buttons["Done"].tap()
-            app.tabBars.buttons["Home"].tap()
-            let album = app.buttons["card.MPREfixturealbum01"].firstMatch
-            scrollTo(album, in: app)
-            album.tap()
-            XCTAssertTrue(app.staticTexts["page.title"].waitForExistence(timeout: 10))
-            attach(app, "\(mode)-album")
-            app.terminate()
+    func testThePlayerOpensAndClosesFromBothPlacesWithTheSameSongAndQueue() throws {
+        let app = launch()
+        app.tabBars.buttons["Search"].tap()
+        search(app, "Tide")
+        let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
+        revealAbovePlayer(tide, in: app)
+        tide.tap()
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+
+        let title = app.staticTexts["nowPlaying.title"]
+        app.staticTexts["miniPlayer.title"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Fixture Tide")
+        let queue = upcoming(app)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+
+        for tab in ["Library", "Settings", "Home"] {
+            app.tabBars.buttons[tab].tap()
+            assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
         }
+        app.buttons["home.continue"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Fixture Tide")
+        XCTAssertEqual(upcoming(app), queue)
+        // Pulled down this time, like any sheet: from its header to low on the screen.
+        app.navigationBars["Now Playing"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+        XCTAssertTrue(app.buttons["miniPlayer.playPause"].isHittable)
+        app.staticTexts["miniPlayer.title"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(upcoming(app), queue)
+    }
+
+    /// Captures of each main screen, attached to the result for visual review. The system is light: Reef stays dark.
+    @MainActor
+    func testCaptureMainScreensStayDarkUnderALightSystem() throws {
         XCUIDevice.shared.appearance = .light
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        captureDark(app, "home-empty")
+        app.tabBars.buttons["Search"].tap()
+        search(app, "Tide")
+        let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
+        XCTAssertTrue(tide.waitForExistence(timeout: 10))
+        captureDark(app, "search")
+        // On a compact phone the song sits below the fold until it is scrolled to.
+        revealAbovePlayer(tide, in: app)
+        tide.tap()
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+        captureDark(app, "search-playing")
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 5))
+        captureDark(app, "home")
+        // Below the current track and the shortcuts, the first two covers show with their titles.
+        let player = app.buttons["miniPlayer.playPause"].frame
+        for id in ["fixAAAAAAA1", "fixAAAAAAA2"] {
+            let card = try XCTUnwrap(app.buttons.matching(identifier: "track.\(id)").allElementsBoundByIndex
+                .first { $0.exists && $0.isHittable }, id)
+            XCTAssertLessThan(card.frame.minY + card.frame.width + 24, player.minY, "\(id)'s title is under the player")
+        }
+        // The album shelf draws its cards (it once laid out empty inside a nested lazy stack).
+        let newRelease = app.buttons["card.MPREfixturealbum01"].firstMatch
+        revealAbovePlayer(newRelease, in: app)
+        XCTAssertGreaterThan(newRelease.frame.height, 100)
+        captureDark(app, "home-newReleases")
+        newRelease.tap()
+        XCTAssertTrue(app.staticTexts["page.title"].waitForExistence(timeout: 10))
+        captureDark(app, "album")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.buttons["library.liked"].waitForExistence(timeout: 10))
+        captureDark(app, "library")
+        app.buttons["library.category.songs"].tap()
+        XCTAssertTrue(app.buttons["track.fixLIKE0001"].firstMatch.waitForExistence(timeout: 10))
+        captureDark(app, "library-songs")
+        app.buttons["library.category.all"].tap()
+        app.buttons["library.newPlaylist"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        captureDark(app, "library-newPlaylist")
+        app.alerts.buttons["Cancel"].tap()
+        app.buttons["library.kept"].tap()
+        XCTAssertTrue(app.buttons["track.fixKEPT0001"].firstMatch.waitForExistence(timeout: 10))
+        captureDark(app, "library-kept")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.textFields["server.address"].waitForExistence(timeout: 10))
+        captureDark(app, "settings")
+        app.tabBars.buttons["Home"].tap()
+        app.staticTexts["miniPlayer.title"].tap()
+        XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForExistence(timeout: 5))
+        captureDark(app, "nowPlaying")
+        // The controls that matter show without scrolling, compact phones included.
+        let window = app.windows.firstMatch.frame
+        for id in ["nowPlaying.playPause", "nowPlaying.like", "nowPlaying.lyrics", "nowPlaying.queue"] {
+            XCTAssertTrue(window.contains(app.buttons[id].frame), "\(id) is off the first screen")
+        }
+        app.buttons["nowPlaying.queue"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["queue.current"].firstMatch.waitForExistence(timeout: 5))
+        captureDark(app, "queue")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["nowPlaying.lyrics"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["First fixture line"].firstMatch.waitForExistence(timeout: 10))
+        captureDark(app, "lyrics")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Done"].tap()
+        // The app is still there, with its song, once the sheet has gone.
+        XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForNonExistence(timeout: 5))
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+        XCTAssertTrue(app.buttons["miniPlayer.playPause"].isHittable)
     }
 
     // MARK: - Helpers
@@ -286,12 +350,45 @@ final class MornyeLayoutUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + text + "\n")
     }
 
+    /// The queue's upcoming rows, read in the open player (which it returns to).
     @MainActor
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+    private func upcoming(_ app: XCUIApplication) -> [String] {
+        app.buttons["nowPlaying.queue"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["queue.current"].firstMatch.waitForExistence(timeout: 5))
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue.upcoming.'"))
+            .allElementsBoundByIndex.map(\.label)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["nowPlaying.queue"].waitForExistence(timeout: 5))
+        return rows
+    }
+
+    /// Attaches the screen, after checking its page is dark: its leading margin, down the screen, is near black.
+    @MainActor
+    private func captureDark(_ app: XCUIApplication, _ name: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        RunLoop.current.run(until: .now.addingTimeInterval(0.6))  // transitions and covers settle
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let image = shot.image.cgImage else { return XCTFail("no screenshot", file: file, line: line) }
+        for share in [0.3, 0.45, 0.6] {
+            let point = CGRect(x: 3, y: Int(Double(image.height) * share), width: 1, height: 1)
+            XCTAssertLessThan(brightness(image, at: point), 70, "\(name) isn't dark at \(point.origin)",
+                              file: file, line: line)
+        }
+    }
+
+    /// 0 (black) to 255, of one pixel.
+    private func brightness(_ image: CGImage, at point: CGRect) -> Int {
+        var pixel: [UInt8] = [255, 255, 255, 255]
+        guard let cropped = image.cropping(to: point),
+              let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 255 }
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 3
     }
 
     /// Scrolls until `element` sits wholly between the navigation bar and the mini player, dragging toward it by part
@@ -326,12 +423,17 @@ final class MornyeLayoutUITests: XCTestCase {
         XCTFail("not wholly between the bar and the mini player: \(element)", file: file, line: line)
     }
 
-    /// The part of the screen a tap can reach: under the navigation bar, above the mini player.
+    /// The part of the screen a tap can reach: under the navigation bar (or Search's pinned field and scope), above
+    /// the mini player.
     @MainActor
     private func visibleArea(_ app: XCUIApplication) -> CGRect {
         let window = app.windows.firstMatch.frame
         let bar = app.navigationBars.firstMatch
-        let top = bar.exists ? bar.frame.maxY : window.minY + 60
+        var top = bar.exists ? bar.frame.maxY : window.minY + 60
+        for id in ["search.field", "search.source", "search.filters"] {
+            let pinned = app.descendants(matching: .any)[id].firstMatch
+            if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
+        }
         let player = app.buttons["miniPlayer.playPause"]
         let bottom = player.exists ? player.frame.minY - 8 : window.maxY - 100
         return CGRect(x: window.minX, y: top, width: window.width, height: max(80, bottom - top))

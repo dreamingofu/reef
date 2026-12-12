@@ -1,23 +1,26 @@
 import SwiftUI
 import UIKit
 
-/// Reef's look: Mornye's layout (rounded surfaces, pills, chips, a filled main control) in Apple Music's colours.
-/// Every colour follows the system appearance and Increase Contrast; nothing forces light or dark. See DESIGN.md.
+/// Reef's look: a dark-only charcoal page, matte surfaces, white text and one red for action, selection and
+/// progress. Colour belongs to the artwork. Every colour has a stronger Increase Contrast variant.
 enum ReefTheme {
-    /// Apple Music red: active controls, the main play button, progress.
-    static let accent = dynamic(light: 0xFA2D48, dark: 0xFF375F, lightContrast: 0xC8102E, darkContrast: 0xFF6A85)
-    /// The page behind everything: soft grey, never OLED black.
-    static let canvas = dynamic(light: 0xF7F7FA, dark: 0x1C1C1E, lightContrast: 0xF2F2F7, darkContrast: 0x1C1C1E)
-    /// Cards, rows and sheets' grouped content over the canvas.
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E, lightContrast: 0xFFFFFF, darkContrast: 0x3A3A3C)
-    /// Pills (search fields) and quiet buttons.
-    static let fill = dynamic(light: 0xEBEBF0, dark: 0x2C2C2E, lightContrast: 0xDCDCE2, darkContrast: 0x48484A)
-    /// Muted rose: selected chips, the current-track card, the first shortcut.
-    static let accentSoft = dynamic(light: 0xFDE6EA, dark: 0x3D2329, lightContrast: 0xF8C9D2, darkContrast: 0x5A2A34)
-    /// Text and glyphs on `accentSoft`.
-    static let onAccentSoft = dynamic(light: 0xB0122B, dark: 0xFF8EA3, lightContrast: 0x8A0A1F, darkContrast: 0xFFB3C1)
-    /// Hairline borders (unselected chips, artwork edges).
-    static let outline = dynamic(light: 0xD8D8DE, dark: 0x3F3F43, lightContrast: 0x8E8E93, darkContrast: 0x8E8E93)
+    /// Red glyphs, text and progress on the canvas or a surface.
+    static let accent = dynamic(0xFF394F, contrast: 0xFF7384)
+    /// The picked tab's red: brighter, as the native bar sets its small name on a lighter grey than any surface here.
+    static let tabAccent = dynamic(0xFF727E, contrast: 0xFF919B)
+    /// Red behind white words: deeper than `accent`, so small text on it stays readable (4.7:1).
+    static let accentFill = dynamic(0xE0253C, contrast: 0xC4142B)
+    /// The page behind everything.
+    static let canvas = dynamic(0x0B0B0D, contrast: 0x000000)
+    /// Matte cards, search fields, chips and the mini player.
+    static let surface = dynamic(0x1B1B1E, contrast: 0x242428)
+    /// Quiet buttons and empty covers: a step above `surface`.
+    static let fill = dynamic(0x2A2A2E, contrast: 0x3A3A3F)
+    /// Hairlines: row separators, logo edges, the unplayed part of the mini player's progress.
+    static let outline = dynamic(0x36363B, contrast: 0x8E8E93)
+
+    /// Words in an empty text field: 8:1 on `surface`.
+    static let prompt = dynamic(0xB8B8BE, contrast: 0xD8D8DE)
 
     /// Corner radii, from small badges to sheets.
     enum Radius {
@@ -40,10 +43,9 @@ enum ReefTheme {
     /// The smallest tap target.
     static let minTap: CGFloat = 44
 
-    private static func dynamic(light: UInt32, dark: UInt32, lightContrast: UInt32, darkContrast: UInt32) -> Color {
+    private static func dynamic(_ standard: UInt32, contrast: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
-            let high = traits.accessibilityContrast == .high
-            let hex = traits.userInterfaceStyle == .dark ? (high ? darkContrast : dark) : (high ? lightContrast : light)
+            let hex = traits.accessibilityContrast == .high ? contrast : standard
             return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
                            green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255,
@@ -53,7 +55,7 @@ enum ReefTheme {
 }
 
 extension View {
-    /// The grey page behind a screen (lists and forms drop their own background for it).
+    /// The charcoal page behind a screen (lists and forms drop their own background for it).
     func reefCanvas() -> some View {
         scrollContentBackground(.hidden)
             .background(ReefTheme.canvas.ignoresSafeArea())
@@ -64,9 +66,40 @@ extension View {
         background(color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// A List row on a surface (lists over the canvas).
+    /// A song or page list: full-width rows straight on the canvas under white headings.
+    func reefList() -> some View {
+        listStyle(.grouped)
+            .listSectionSpacing(ReefTheme.Gap.sm)
+            .environment(\.defaultMinListHeaderHeight, 0)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .reefCanvas()
+    }
+
+    /// A `reefList` row. Opaque, so a row being dragged or swiped covers what is under it.
     func reefRow() -> some View {
+        listRowBackground(ReefTheme.canvas)
+            .listRowInsets(.vertical, ReefTheme.Gap.sm)
+            .listRowSeparatorTint(ReefTheme.outline)
+            .listSectionSeparator(.hidden)
+    }
+
+    /// A tab's whole stack: the app's own red (the bar's is brighter), and the charcoal page going on under the mini
+    /// player and the tab bar, over whatever scrolls there, so covers never tint their glass.
+    func reefTabPage() -> some View {
+        tint(ReefTheme.accent).overlay(alignment: .bottom) {
+            Color.clear
+                .frame(height: 0)
+                .frame(maxWidth: .infinity)
+                .background(ReefTheme.canvas)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// A form row on a matte surface (Settings, sheets of choices).
+    func reefFormRow() -> some View {
         listRowBackground(ReefTheme.surface)
+            .listRowSeparatorTint(ReefTheme.outline)
     }
 }
 
@@ -77,7 +110,7 @@ struct SectionTitle<Accessory: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack {
                 heading
                 Spacer()
                 accessory()
@@ -91,7 +124,7 @@ struct SectionTitle<Accessory: View>: View {
 
     private var heading: some View {
         Text(title)
-            .font(.title3.bold())
+            .font(.title2.bold())
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -102,7 +135,31 @@ extension SectionTitle where Accessory == EmptyView {
     }
 }
 
-/// A selectable chip (Library categories, search filters): rose when selected, outlined when not. The visible
+/// A `reefList` section's heading.
+struct ListHeading: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.title3.bold())
+            .foregroundStyle(.white)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+            .listRowInsets(.vertical, ReefTheme.Gap.xs)
+    }
+}
+
+extension Section where Parent == ListHeading, Content: View, Footer == EmptyView {
+    @MainActor init(heading: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { ListHeading(heading) })
+    }
+}
+
+/// A selectable chip (Library categories, search filters): filled red when selected, matte when not. The visible
 /// chip is compact; its tap target is at least 44 pt tall.
 struct ChipButton: View {
     let title: String
@@ -117,26 +174,20 @@ struct ChipButton: View {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .imageScale(.small)
+                        .foregroundStyle(isSelected ? .primary : .secondary)
                 }
                 Text(title)
                 if let count {
                     Text(count, format: .number)
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? ReefTheme.onAccentSoft : .secondary)
+                        .foregroundStyle(isSelected ? .primary : .secondary)
                 }
             }
-            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-            .foregroundStyle(isSelected ? ReefTheme.onAccentSoft : .primary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
             .padding(.horizontal, ReefTheme.Gap.md)
             .padding(.vertical, 7)
-            .background {
-                RoundedRectangle(cornerRadius: ReefTheme.Radius.thumb, style: .continuous)
-                    .fill(isSelected ? ReefTheme.accentSoft : Color.clear)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: ReefTheme.Radius.thumb, style: .continuous)
-                    .strokeBorder(isSelected ? Color.clear : ReefTheme.outline)
-            }
+            .background(isSelected ? ReefTheme.accentFill : ReefTheme.surface, in: Capsule())
             .frame(minHeight: ReefTheme.minTap)
             .contentShape(Rectangle())
         }
@@ -146,7 +197,14 @@ struct ChipButton: View {
     }
 }
 
-/// A rounded search pill that opens somewhere else (Home's opens Search).
+extension Text {
+    /// A text field's prompt: the system's own is too faint on Reef's dark surfaces (about 2.4:1).
+    static func reefPrompt(_ prompt: String) -> Text {
+        Text(prompt).foregroundStyle(ReefTheme.prompt)
+    }
+}
+
+/// A matte search field that opens somewhere else (Home's opens Search).
 struct SearchPillButton: View {
     let prompt: String
     let action: () -> Void
@@ -156,22 +214,21 @@ struct SearchPillButton: View {
             HStack(spacing: ReefTheme.Gap.sm) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                Text(prompt)
-                    .foregroundStyle(.secondary)
+                Text.reefPrompt(prompt)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, ReefTheme.Gap.lg)
             .padding(.vertical, ReefTheme.Gap.md)
             .frame(minHeight: ReefTheme.minTap + 4)
-            .reefSurface(ReefTheme.fill, radius: 26)
+            .reefSurface(radius: ReefTheme.Radius.control)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// A rounded search pill with a text field in it (Library's own filter).
+/// A matte search field (Library's own filter).
 struct SearchPillField: View {
     let prompt: String
     @Binding var text: String
@@ -183,7 +240,7 @@ struct SearchPillField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text)
+            TextField(prompt, text: $text, prompt: .reefPrompt(prompt))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -201,16 +258,15 @@ struct SearchPillField: View {
         .padding(.leading, ReefTheme.Gap.lg)
         .padding(.trailing, text.isEmpty ? ReefTheme.Gap.lg : ReefTheme.Gap.xs)
         .frame(minHeight: ReefTheme.minTap + 4)
-        .reefSurface(ReefTheme.fill, radius: 26)
+        .reefSurface(radius: ReefTheme.Radius.control)
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
     }
 }
 
-/// The filled red main button (Play on pages and in the player).
-struct ProminentButtonStyle: ButtonStyle {
-    var color: Color = ReefTheme.accent
-    var foreground: Color = .white
+/// A filled button with white words: red for the main action, matte for the one beside it.
+struct FilledButtonStyle: ButtonStyle {
+    let color: Color
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.controlSize) private var controlSize
 
@@ -218,7 +274,7 @@ struct ProminentButtonStyle: ButtonStyle {
         let small = controlSize == .small || controlSize == .mini
         configuration.label
             .font(small ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-            .foregroundStyle(foreground)
+            .foregroundStyle(.white)
             .padding(.horizontal, small ? ReefTheme.Gap.md : ReefTheme.Gap.xl)
             .padding(.vertical, small ? 6 : ReefTheme.Gap.md)
             .frame(minHeight: ReefTheme.minTap)
@@ -228,13 +284,11 @@ struct ProminentButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == ProminentButtonStyle {
-    /// Filled red.
-    static var reefProminent: ProminentButtonStyle { ProminentButtonStyle() }
-    /// Filled muted rose, for the second button next to a red one.
-    static var reefSoft: ProminentButtonStyle {
-        ProminentButtonStyle(color: ReefTheme.accentSoft, foreground: ReefTheme.onAccentSoft)
-    }
+extension ButtonStyle where Self == FilledButtonStyle {
+    /// Filled red: Play, Retry.
+    static var reefProminent: FilledButtonStyle { FilledButtonStyle(color: ReefTheme.accentFill) }
+    /// Filled matte grey, for every other filled button.
+    static var reefQuiet: FilledButtonStyle { FilledButtonStyle(color: ReefTheme.fill) }
 }
 
 /// An icon button whose whole frame is its tap target (at least 44 pt): the size is set inside the button, not

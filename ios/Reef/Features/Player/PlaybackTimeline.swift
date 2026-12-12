@@ -8,14 +8,16 @@ struct PlaybackTimeline: View {
 
     var body: some View {
         let duration = playback.duration ?? 0
-        VStack {
+        VStack(spacing: 0) {
             Slider(value: $position, in: 0...max(duration, 1), onEditingChanged: scrubbingChanged)
+                .tint(ReefTheme.accent)
                 .disabled(playback.duration == nil)
                 .accessibilityLabel("Position")
             HStack {
                 Text(Duration.seconds(position), format: .time(pattern: .minuteSecond))
                 Spacer()
-                Text(Duration.seconds(max(duration - position, 0)), format: .time(pattern: .minuteSecond))
+                Text("-\(Duration.seconds(max(duration - position, 0)).formatted(.time(pattern: .minuteSecond)))")
+                    .accessibilityLabel("\(Duration.seconds(max(duration - position, 0)).formatted(.time(pattern: .minuteSecond))) left")
             }
             .font(.caption)
             .monospacedDigit()

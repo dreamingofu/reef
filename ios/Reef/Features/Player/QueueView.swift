@@ -9,7 +9,7 @@ struct QueueView: View {
         let queue = playback.queueState
         List {
             if let current = queue.current {
-                Section("Now Playing") {
+                Section(heading: "Now Playing") {
                     QueueRow(entry: current, isCurrent: true)
                         .reefRow()
                         .accessibilityIdentifier("queue.current")
@@ -37,14 +37,14 @@ struct QueueView: View {
                     playback.moveUpcoming(fromOffsets: offsets, toOffset: destination)
                 }
             } header: {
-                Text("Up Next")
+                ListHeading("Up Next")
             } footer: {
                 if queue.upcoming.isEmpty {
                     Text(queue.repeatMode == .all ? "The queue starts over after this song." : "Nothing after this song.")
                 }
             }
             if !queue.history.isEmpty {
-                Section("Played") {
+                Section(heading: "Played") {
                     ForEach(Array(queue.history.enumerated()), id: \.element.id) { offset, entry in
                         Button {
                             playback.select(entry.id)
@@ -68,7 +68,7 @@ struct QueueView: View {
                                        description: Text("Play a song, or add songs with Play Next or Add to Queue."))
             }
         }
-        .reefCanvas()
+        .reefList()
         .navigationTitle("Queue")
         .toolbar {
             if !queue.upcoming.isEmpty {
@@ -95,7 +95,7 @@ struct QueueView: View {
 struct QueueRow: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 48
     let entry: QueueEntry
     let isCurrent: Bool
     @State private var artworkMatch: SpotifyArtworkMatch?
@@ -140,7 +140,9 @@ struct QueueRow: View {
 
     private func title(lineLimit: Int?) -> some View {
         Text(entry.track.title.isEmpty ? "Untitled" : entry.track.title)
-            .foregroundStyle(entry.track.isPlaceholder ? .secondary : .primary)
+            .fontWeight(.medium)
+            .foregroundStyle(isCurrent ? AnyShapeStyle(ReefTheme.accent)
+                             : entry.track.isPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .lineLimit(lineLimit)
             .fixedSize(horizontal: false, vertical: lineLimit == nil)
     }

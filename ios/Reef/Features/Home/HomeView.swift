@@ -10,11 +10,9 @@ struct HomeView: View {
             // One lazy stack for the header and the shelves: a lazy stack nested in another stack can measure a
             // sideways shelf as empty.
             LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                VStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                    Text("Music from your Reef server")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, -ReefTheme.Gap.md)
+                // Tight enough that, with a song playing, the first covers' titles still clear the player on a compact
+                // phone.
+                VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
                     SearchPillButton(prompt: "Search songs, artists, lyrics or a link", action: openSearch)
                         .accessibilityLabel("Search")
                         .accessibilityHint("Opens Search")
@@ -30,7 +28,8 @@ struct HomeView: View {
             .environment(\.showsSpotifyGlyph, false)
         }
         .reefCanvas()
-        .navigationTitle(HomeGreeting.title(at: .now))
+        .navigationTitle("Home")
+        .toolbarTitleDisplayMode(.inlineLarge)
         .refreshable(action: reload)
         .task(id: settings.address, reload)
         .errorAlert($model.message)
@@ -71,102 +70,78 @@ struct HomeView: View {
     }
 }
 
-/// Home's title: a greeting for the time of day.
-enum HomeGreeting {
-    static func title(at date: Date, calendar: Calendar = .current) -> String {
-        switch calendar.component(.hour, from: date) {
-        case 5..<12: "Good Morning"
-        case 12..<17: "Good Afternoon"
-        case 17..<22: "Good Evening"
-        default: "Late Night"
-        }
-    }
-}
-
 /// The current track, to pick up where it is: the card opens the player, its button plays or pauses that same
-/// track (it never starts a different queue). Hidden while nothing is queued.
+/// track (it never starts a different queue). One compact row; hidden while nothing is queued.
 struct ContinueListeningCard: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
     @Environment(\.openNowPlaying) private var openNowPlaying
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .title3) private var artSide: CGFloat = 76
-    @ScaledMetric(relativeTo: .title3) private var buttonSide: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 44
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
         if let track = playback.currentTrack {
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                SectionTitle("Continue Listening")
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.md))
-                    : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
-                layout {
-                    Button(action: openNowPlaying) {
-                        HStack(spacing: ReefTheme.Gap.md) {
-                            ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
-                                        identity: .track(track), cornerRadius: ReefTheme.Radius.cover,
-                                        provenance: $artworkMatch)
-                                .frame(width: min(artSide, 120), height: min(artSide, 120))
-                            VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
-                                Text(track.title.isEmpty ? "Untitled" : track.title)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                                if !track.artist.isEmpty || artworkMatch != nil {
-                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                        if artworkMatch != nil {
-                                            SpotifyGlyph()
-                                        }
-                                        Text(track.artist)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                                    }
+            HStack(spacing: ReefTheme.Gap.sm) {
+                Button(action: openNowPlaying) {
+                    HStack(spacing: ReefTheme.Gap.md) {
+                        ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
+                                    identity: .track(track), cornerRadius: ReefTheme.Radius.thumb,
+                                    provenance: $artworkMatch)
+                            .frame(width: min(artSide, 64), height: min(artSide, 64))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title.isEmpty ? "Untitled" : track.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                if artworkMatch != nil {
+                                    SpotifyGlyph()
                                 }
-                                ProgressView(value: progress)
-                                    .tint(ReefTheme.accent)
-                                    .accessibilityHidden(true)
+                                Text(caption(track))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                             }
-                            .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
                         }
-                        .contentShape(Rectangle())
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(track.title), \(track.artist), \(playback.status.label)")
-                    .accessibilityHint("Opens Now Playing")
-                    .accessibilityIdentifier("home.continue")
-                    .spotifyArtworkAccessibility(artworkMatch)
-                    .contextMenu {
-                        SpotifyArtworkMenuSection(match: artworkMatch)
-                    }
-                    Button(playback.wantsToPlay ? "Pause" : "Resume",
-                           systemImage: playback.wantsToPlay ? "pause.fill" : "play.fill",
-                           action: playback.togglePlayPause)
-                        .labelStyle(.iconOnly)
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .contentTransition(.symbolEffect(.replace))
-                        .buttonStyle(.reefIcon(width: buttonSide, height: buttonSide))
-                        .background(ReefTheme.accent, in: Circle())
-                        .accessibilityIdentifier("home.continue.playPause")
+                    .contentShape(Rectangle())
                 }
-                .padding(ReefTheme.Gap.md)
-                .reefSurface(ReefTheme.accentSoft)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Continue listening: \(track.title), \(track.artist), \(playback.status.label)")
+                .accessibilityHint("Opens Now Playing")
+                .accessibilityIdentifier("home.continue")
+                .spotifyArtworkAccessibility(artworkMatch)
+                .contextMenu {
+                    SpotifyArtworkMenuSection(match: artworkMatch)
+                }
+                Button(playback.wantsToPlay ? "Pause" : "Resume",
+                       systemImage: playback.wantsToPlay ? "pause.fill" : "play.fill",
+                       action: playback.togglePlayPause)
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .buttonStyle(.reefIcon)
+                    .background(ReefTheme.accent, in: Circle())
+                    .accessibilityIdentifier("home.continue.playPause")
             }
+            .padding(6)
+            .reefSurface(radius: ReefTheme.Radius.control)
         }
     }
 
-    private var progress: Double {
-        guard let duration = playback.duration, duration > 0 else { return 0 }
-        return min(max(playback.elapsed / duration, 0), 1)
+    private func caption(_ track: Track) -> String {
+        let lead = playback.wantsToPlay ? "Now playing" : "Continue listening"
+        return track.artist.isEmpty ? lead : "\(lead) · \(track.artist)"
     }
 }
 
-/// Four shortcuts into what Reef already does: a shuffled play of the liked songs, the liked and kept lists, and
-/// the server's settings.
+/// Four compact shortcuts into what Reef already does: a shuffled play of the liked songs, the liked and kept lists,
+/// and the server's settings.
 struct HomeShortcuts: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
@@ -177,31 +152,30 @@ struct HomeShortcuts: View {
 
     var body: some View {
         let liked = library.liked(on: settings.address).value ?? []
-        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-            SectionTitle("Shortcuts")
-            let columns = Array(repeating: GridItem(.flexible(), spacing: ReefTheme.Gap.md),
-                                count: typeSize.isAccessibilitySize ? 1 : 2)
-            LazyVGrid(columns: columns, spacing: ReefTheme.Gap.md) {
-                ShortcutTile(title: "Shuffle Liked", systemImage: "shuffle", isPrimary: true) {
-                    guard let start = liked.indices.randomElement() else { return }
-                    playback.setShuffle(true)
-                    playback.play(liked, startingAt: start)
-                }
-                .disabled(liked.isEmpty)
-                .accessibilityHint(liked.isEmpty ? "Like a few songs first" : "Plays your liked songs shuffled")
-                .accessibilityIdentifier("home.shortcut.shuffleLiked")
-                ShortcutTile(title: "Liked Songs", systemImage: "heart") {
-                    openRoute(.liked)
-                }
-                .accessibilityIdentifier("home.shortcut.liked")
-                ShortcutTile(title: "Kept Songs", systemImage: "arrow.down.circle") {
-                    openRoute(.kept)
-                }
-                .accessibilityIdentifier("home.shortcut.kept")
-                ShortcutTile(title: "Server & Services", systemImage: "server.rack", action: openSettings)
-                    .accessibilityIdentifier("home.shortcut.settings")
+        let columns = Array(repeating: GridItem(.flexible(), spacing: ReefTheme.Gap.sm),
+                            count: typeSize.isAccessibilitySize ? 1 : 2)
+        LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {
+            ShortcutTile(title: "Shuffle Liked", systemImage: "shuffle") {
+                guard let start = liked.indices.randomElement() else { return }
+                playback.setShuffle(true)
+                playback.play(liked, startingAt: start)
             }
+            .disabled(liked.isEmpty)
+            .accessibilityHint(liked.isEmpty ? "Like a few songs first" : "Plays your liked songs shuffled")
+            .accessibilityIdentifier("home.shortcut.shuffleLiked")
+            ShortcutTile(title: "Liked Songs", systemImage: "heart.fill") {
+                openRoute(.liked)
+            }
+            .accessibilityIdentifier("home.shortcut.liked")
+            ShortcutTile(title: "Kept Songs", systemImage: "arrow.down.circle.fill") {
+                openRoute(.kept)
+            }
+            .accessibilityIdentifier("home.shortcut.kept")
+            ShortcutTile(title: "Server & Services", systemImage: "server.rack", action: openSettings)
+                .accessibilityIdentifier("home.shortcut.settings")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Shortcuts")
         // Shuffle Liked needs the liked list; the Library tab may not have loaded it yet.
         .task(id: settings.address) {
             if library.liked(on: settings.address).value == nil {
@@ -211,33 +185,34 @@ struct HomeShortcuts: View {
     }
 }
 
-/// A rounded square shortcut: an icon in a circle over its name.
+/// One shortcut: a red icon beside its name on a matte surface.
 private struct ShortcutTile: View {
     let title: String
     let systemImage: String
-    var isPrimary = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
-    @ScaledMetric(relativeTo: .body) private var iconSide: CGFloat = 36
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 20
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+            HStack(spacing: ReefTheme.Gap.sm) {
                 Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(isPrimary ? .white : ReefTheme.accent)
-                    .frame(width: iconSide, height: iconSide)
-                    .background(isPrimary ? ReefTheme.accent : ReefTheme.surface, in: Circle())
+                    .foregroundStyle(ReefTheme.accent)
+                    .frame(width: iconWidth)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(isPrimary ? ReefTheme.onAccentSoft : .primary)
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(typeSize > .large ? 2 : 1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-            .padding(ReefTheme.Gap.md)
-            .reefSurface(isPrimary ? ReefTheme.accentSoft : ReefTheme.surface)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, ReefTheme.Gap.xs)
+            .frame(maxWidth: .infinity, minHeight: ReefTheme.minTap, maxHeight: .infinity)
+            .reefSurface(radius: ReefTheme.Radius.cover)
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
         }
@@ -256,18 +231,29 @@ struct HomeShelfView: View {
         switch shelf.content {
         case .tracks(let tracks):
             ShelfSection(title: shelf.title, subtitle: subtitle) {
-                HStack {
+                HStack(spacing: ReefTheme.Gap.xs) {
                     if let list = shelf.playlistID {
-                        NavigationLink("See All", value: BrowseRoute.remotePlaylist(list))
+                        NavigationLink(value: BrowseRoute.remotePlaylist(list)) {
+                            Text("See All")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
+                                .contentShape(Rectangle())
+                        }
                     }
-                    Button("Play All", systemImage: "play.fill") {
+                    Button("Play All", systemImage: "play.circle.fill") {
                         playback.play(tracks, startingAt: 0)
                     }
-                    .labelStyle(.titleAndIcon)
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, ReefTheme.accent)
+                    .buttonStyle(.reefIcon)
                     .accessibilityLabel("Play all of \(shelf.title)")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .foregroundStyle(ReefTheme.accent)
+                // The 44 pt targets reach into the space around the heading instead of pushing the covers down.
+                .padding(.vertical, -ReefTheme.Gap.sm)
+                .padding(.trailing, -10)
             } content: {
                 ForEach(tracks.indices, id: \.self) { index in
                     TrackCard(queue: tracks, index: index)

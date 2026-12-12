@@ -374,7 +374,11 @@ final class PlaybackSmokeUITests: XCTestCase {
         // A plain fixture launch starts empty: sessions never leak between test launches.
         again.terminate()
         let fresh = launchWithFixtures()
-        assertMiniPlayer(fresh, title: "Not playing", status: "Not playing", playPause: "Play")
+        let idle = fresh.staticTexts["miniPlayer.title"]
+        XCTAssertTrue(idle.waitForExistence(timeout: 5))
+        XCTAssertEqual(idle.label, "Not playing")
+        XCTAssertFalse(fresh.staticTexts["miniPlayer.status"].exists, "said once")
+        XCTAssertFalse(fresh.buttons["miniPlayer.playPause"].isEnabled)
     }
 
     // MARK: - Helpers
@@ -439,8 +443,10 @@ final class PlaybackSmokeUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         let field = app.descendants(matching: .any)["search.field"].firstMatch
         var top = bar.exists ? bar.frame.maxY : window.minY + 60
-        if field.exists, field.isHittable {
-            top = max(top, field.frame.maxY + 8)
+        for pinned in [field, app.descendants(matching: .any)["search.source"].firstMatch,
+                       app.descendants(matching: .any)["search.filters"].firstMatch]
+        where pinned.exists && pinned.isHittable {
+            top = max(top, pinned.frame.maxY + 8)
         }
         let player = app.buttons["miniPlayer.playPause"]
         let bottom = player.exists ? player.frame.minY - 8 : window.maxY - 100

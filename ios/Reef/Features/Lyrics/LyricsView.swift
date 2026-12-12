@@ -40,6 +40,7 @@ struct LyricsView: View {
                 Button("Try Again") {
                     lyrics.load(track, using: settings.api, force: true)
                 }
+                .buttonStyle(.reefProminent)
                 .accessibilityIdentifier("lyrics.retry")
             }
             .statePage()
@@ -60,7 +61,8 @@ struct LyricsView: View {
                 Text(lines.joined(separator: "\n"))
                     .font(.title3.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
+                    .padding(.horizontal, ReefTheme.Gap.xl)
+                    .padding(.vertical)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("lyrics.plain")
             }
