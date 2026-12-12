@@ -1,5 +1,5 @@
 "use strict";
-// match-core (M): placeholders, replacement swaps, SponsorBlock segment skips.
+// match-core (M): placeholders, replacement swaps.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { load, snapshot } = require("./harness");
@@ -7,7 +7,7 @@ const { load, snapshot } = require("./harness");
 const M = load("match-core");
 const Q = load("queue-core");
 
-// Node checks for the match-core section of static/app.js (placeholders, replacement swap, SponsorBlock skips).
+// Node checks for the match-core section of static/app.js (placeholders, replacement swap).
 
 const t = (id, extra = {}) => ({ id, title: id, channel: "c", ...extra });
 const ph = (id, extra = {}) => M.placeholder({ title: "Song " + id, artist: "Art", duration: 200, ...extra }, "pq:" + id);
@@ -78,31 +78,6 @@ test("canReplace", () => {
   assert.equal(M.canReplace(null, "GONE"), false);
 });
 
-test("segment skip-once", () => {
-  const segs = M.cleanSegments([{ start: 249.38, end: 281.52 }, { start: 0, end: 21.8 }, { start: 5, end: 3 }, { start: "x", end: 9 }, null]);
-  assert.deepEqual(segs, [{ start: 0, end: 21.8 }, { start: 249.38, end: 281.52 }]);
-  const done = new Set();
-  assert.equal(M.segmentAt(segs, done, 0), 0);        // first timeupdate at 0
-  assert.equal(M.segmentAt(segs, done, 0.3), 0);
-  assert.equal(M.segmentAt(segs, done, 21.5), -1);    // in the last half second: let it play out
-  assert.equal(M.segmentAt(segs, done, 100), -1);
-  done.add(0);
-  assert.equal(M.segmentAt(segs, done, 3), -1);       // skipped once: never again
-  assert.equal(M.segmentAt(segs, done, 250), 1);
-  assert.equal(M.segmentTarget(segs[0], 281.5), 21.8);
-  assert.equal(M.segmentTarget(segs[1], 281.5), 281.25); // kept inside the element's length
-  assert.equal(M.segmentTarget(segs[1], 0), 281.52);     // length unknown
-});
-
-test("a deliberate seek into a segment plays it", () => {
-  const segs = [{ start: 0, end: 21.8 }, { start: 249.38, end: 281.52 }];
-  const done = new Set([0]);
-  for (const i of M.entered(segs, 260)) done.add(i); // the user seeks into the outro
-  assert.equal(M.segmentAt(segs, done, 260.3), -1);
-  assert.deepEqual(M.entered(segs, 100), []);
-  assert.deepEqual(M.entered(segs, 0), [0]);
-});
-
 // ---- constants, boundaries, inputs never mutated ----
 test("the lookup window and the replaceable blocks", () => {
   assert.equal(M.WINDOW, 2);
@@ -144,29 +119,6 @@ test("swap: unknown id or a track without an id changes nothing; dropping keeps 
   // the last entry, current, dropped: the new last one is current
   r = M.swap([t("a"), ph("p")], 1, "pq:p", t("a"));
   assert.deepStrictEqual([r.queue.map((x) => x.id), r.index], [["a"], 0]);
-});
-
-test("segments: cleaning, boundaries, targets", () => {
-  const raw = [{ start: 30, end: 40, category: "sponsor" }, { start: 5, end: 5 }, { start: -1, end: 3 }, { start: NaN, end: 9 },
-    { start: 0, end: Infinity }, null, "x", { start: 2, end: 8 }];
-  const s = snapshot(raw);
-  const segs = M.cleanSegments(raw);
-  assert.deepStrictEqual(segs, [{ start: 2, end: 8 }, { start: 30, end: 40 }]); // fresh objects, extra fields dropped
-  s.same(assert);
-  assert.deepStrictEqual(M.cleanSegments(null), []);
-  assert.deepStrictEqual(M.cleanSegments({ start: 1, end: 2 }), []);
-  const done = new Set();
-  assert.equal(M.segmentAt(segs, done, 1.94), -1);
-  assert.equal(M.segmentAt(segs, done, 1.95), 0); // SEG_EARLY: entered by the first timeupdate
-  assert.equal(M.segmentAt(segs, done, 7.49), 0);
-  assert.equal(M.segmentAt(segs, done, 7.5), -1); // SEG_TAIL: let the last half second play out
-  assert.equal(M.segmentAt(null, done, 3), -1);
-  assert.deepStrictEqual(M.entered(segs, 8), []); // the end itself is outside
-  assert.deepStrictEqual(M.entered(segs, 2), [0]);
-  assert.deepStrictEqual(M.entered(null, 2), []);
-  assert.equal(M.segmentTarget({ start: 190, end: 200 }, 0), 200); // unknown length: the segment's end
-  assert.equal(M.segmentTarget({ start: 190, end: 200 }, 195), 194.75); // kept inside the track
-  assert.equal(M.segmentTarget({ start: 0, end: 0.2 }, 0.1), 0);
 });
 
 test("swap and toResolve never mutate the queue or the track", () => {

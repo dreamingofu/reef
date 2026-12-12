@@ -430,16 +430,13 @@
   // ==== library-core:end ====
 
   // ---------- match core ----------
-  // Pure helpers for placeholder queue entries and dead-track replacement (production plan P1.8) and for skipping
-  // SponsorBlock's non-music segments at play time (P1.9). Unit-checked from node by slicing the text between
-  // these two sentinel comments.
+  // Pure helpers for placeholder queue entries and dead-track replacement (production plan P1.8). Unit-checked from
+  // node by slicing the text between these two sentinel comments.
   // ==== match-core:start ====
   const M = (() => {
     const WINDOW = 2; // placeholders are looked up only this close to the current track (and before they play)
     // Blocks a replacement can fix: this upload is gone or walled, the song itself usually isn't.
     const REPLACE_BLOCKS = ["GONE", "REGION", "MEMBERS_OR_PAID"];
-    const SEG_EARLY = 0.05; // a segment starting at 0 is entered by the first timeupdate
-    const SEG_TAIL = 0.5; // this close to a segment's end, let it play out instead of seeking
     const isPlaceholder = (t) => !!(t && t.q === true);
     // A queue entry known only by name ({q: true, title, artist, duration}, from imports / charts). Its id is local
     // ("pq:…", never a playable id); /api/match swaps it for a real track before it plays.
@@ -475,28 +472,7 @@
       if (!enabled || !t || isPlaceholder(t) || t.replaced_from || !REPLACE_BLOCKS.includes(block)) return false;
       return /^mc:./.test(t.id || "") || /^[A-Za-z0-9_-]{11}$/.test(t.id || "");
     }
-    // SponsorBlock segments [{start, end}] -> the index of the one to jump out of at playhead `t`, or -1. Each segment
-    // is skipped once; `done` holds the ones already skipped or entered on purpose (a seek into one plays it).
-    function segmentAt(segs, done, t) {
-      for (let i = 0; i < (segs || []).length; i++) {
-        const s = segs[i];
-        if (!done.has(i) && t >= s.start - SEG_EARLY && t < s.end - SEG_TAIL) return i;
-      }
-      return -1;
-    }
-    // Where to land after segment `seg`: its end, kept inside the track when the length is known.
-    const segmentTarget = (seg, duration) => (duration > 0 ? Math.min(seg.end, Math.max(0, duration - 0.25)) : seg.end);
-    // Segments a seek to `t` lands in (the user wants to hear them: mark them done).
-    function entered(segs, t) {
-      const out = [];
-      (segs || []).forEach((s, i) => { if (t >= s.start && t < s.end) out.push(i); });
-      return out;
-    }
-    // Valid segments from /api/segments, sorted by start.
-    const cleanSegments = (list) => (Array.isArray(list) ? list : [])
-      .filter((s) => s && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start && s.start >= 0)
-      .map((s) => ({ start: s.start, end: s.end })).sort((a, b) => a.start - b.start);
-    return { WINDOW, REPLACE_BLOCKS, isPlaceholder, placeholder, toResolve, swap, canReplace, segmentAt, segmentTarget, entered, cleanSegments };
+    return { WINDOW, REPLACE_BLOCKS, isPlaceholder, placeholder, toResolve, swap, canReplace };
   })();
   // ==== match-core:end ====
 
@@ -3232,7 +3208,6 @@
     closeListen();
     resume = null;
     newTrack(""); // first: it clears the last track's library fallback, which streamUrl reads
-    loadSegments(t);
     rec.src = streamUrl(t);
     audio.src = rec.src;
     audio.play().catch(() => {});
@@ -3267,7 +3242,6 @@
     }
     const pos = resume.position;
     resume = null;
-    loadSegments(t);
     rec.pos = pos;
     rec.seekTo = pos > 0 ? pos : null; // applied once metadata is in (applySeek)
     rec.src = streamUrl(t);
@@ -3395,7 +3369,6 @@
     closeListen();
     resume = null;
     newTrack("");
-    loadSegments(t); // clears the last track's segments
     audio.pause();
     pendingPh = t.id;
     const wasLast = state.index === state.queue.length - 1;
@@ -3418,31 +3391,6 @@
       if (wasLast || !cur()) { updatePlayer(); markPlaying(); saveSession(0); renderQueue(); return; }
       rec.skipping = true; load(); rec.skipping = false;
     });
-  }
-
-  // ---------- SponsorBlock at play time (P1.9) ----------
-  // Segments of the current YouTube track (not its library copy: a keep may have cut them already). Each one is
-  // jumped over once on timeupdate, never while recovery holds the playhead (a pending seek, a reload); a seek
-  // into one (seekTo) plays it. `token` ties the list to the play token, so a late answer for an old track is dropped.
-  const seg = { token: -1, list: [], done: new Set(), toasted: false };
-  function loadSegments(t) {
-    Object.assign(seg, { token: rec.token, list: [], done: new Set(), toasted: false });
-    if (!t || M.isPlaceholder(t) || srcKey(t.id) !== "yt" || state.settings.sponsorblock_play === false) return;
-    const token = rec.token;
-    api(`/api/segments/${encodeURIComponent(t.id)}`).then((list) => {
-      if (token !== rec.token || seg.token !== token) return;
-      seg.list = M.cleanSegments(list);
-      skipSegment();
-    }).catch(() => { /* SponsorBlock down: play everything */ });
-  }
-  function skipSegment() {
-    if (!seg.list.length || seg.token !== rec.token || !cur() || resume || rec.busy || rec.broken || rec.seekTo != null) return;
-    if (audio.paused || audio.readyState < 1 || viaLibrary()) return;
-    const i = M.segmentAt(seg.list, seg.done, audio.currentTime);
-    if (i < 0) return;
-    seg.done.add(i);
-    audio.currentTime = M.segmentTarget(seg.list[i], isFinite(audio.duration) ? audio.duration : 0);
-    if (!seg.toasted) { seg.toasted = true; toast("Skipped non-music part"); }
   }
 
   // ---------- autoplay ----------
@@ -4100,7 +4048,6 @@
   }
 
   function seekTo(t) {
-    if (seg.token === rec.token) for (const i of M.entered(seg.list, t)) seg.done.add(i); // a seek into a segment plays it
     if (resume) { resume.position = t; setProgress(t, duration()); saveSession(); return; }
     if (rec.busy || rec.broken || rec.seekTo != null) {
       rec.pos = t;
@@ -4298,7 +4245,6 @@
       if (rec.tries) rec.tries = R.settledTries({ tries: rec.tries, from: rec.from, at: rec.pos });
       setProgress(audio.currentTime, duration());
       if (lyr.times.length && lyrVisible()) { syncLyrics(); kickLyrics(); }
-      skipSegment();
     }
     if (sleep.mode === "time") checkSleep();
     if (!audio.paused && Date.now() - posSavedAt >= 5000) saveSession();

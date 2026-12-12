@@ -45,7 +45,6 @@ import personal
 import playlists
 import recommend
 import scrobble
-import segments
 import settings
 import sources
 import spotify_artwork_api
@@ -295,9 +294,9 @@ def _config_summary():
         "piped": [_safe_url(u) for u in settings.get("piped_instances")],
         "invidious": [_safe_url(u) for u in settings.get("invidious_instances")],
         "navidrome": {"url": _safe_url(config.NAVIDROME_URL), "configured": navidrome.configured()},
-        "sponsorblock": settings.get("sponsorblock_keep"), "replaygain": settings.get("replaygain"),
+        "replaygain": settings.get("replaygain"),
         "lrc_sidecar": settings.get("lrc_sidecar"), "prefer_library": settings.get("prefer_library"),
-        "keep_lossless": settings.get("keep_lossless"), "sponsorblock_play": settings.get("sponsorblock_play"),
+        "keep_lossless": settings.get("keep_lossless"),
         "replace_dead_tracks": settings.get("replace_dead_tracks"),
         "yt_personalize": settings.get("yt_personalize"), "charts_country": settings.get("charts_country"),
         "settings_overridden": sorted(r["key"] for r in settings.schema() if r["overridden"]),
@@ -625,7 +624,7 @@ def api_link():
     return jsonify(body)
 
 
-# ---------- matching: songs by title + artist (P1.6), dead-track replacement (P1.8), SponsorBlock (P1.9) ----------
+# ---------- matching: songs by title + artist (P1.6), dead-track replacement (P1.8) ----------
 
 MATCH_LIMIT = 10      # search results scored per query
 REPLACE_ACCEPT = 0.45  # a replacement plays in place of what the user picked: stricter than a plain match
@@ -815,23 +814,6 @@ def api_replace():
     if matching.valid_key(key):
         matching.remember(key, track, score)  # an import row that pointed at the dead id; a manual fix stays
     return jsonify({"track": _mark_kept([dict(track)])[0], "score": score, "source": source, "replaced": dead["id"]})
-
-
-@app.get("/api/segments/<video_id>")
-def api_segments(video_id):
-    """SponsorBlock's non-music parts of a YouTube video: [{start, end, category}] ([] = none, or the setting is
-    off). 502 when SponsorBlock can't be asked; the player then just plays everything."""
-    if not VIDEO_ID.match(video_id):
-        abort(404)
-    if not settings.get("sponsorblock_play"):
-        return jsonify([])
-    try:
-        found = segments.for_video(video_id)
-    except segments.Unavailable as e:
-        return jsonify({"error": errors.message(e, 200)}), 502
-    resp = jsonify(found)
-    resp.headers["Cache-Control"] = "private, max-age=3600"
-    return resp
 
 
 # ---------- YouTube Music browse: moods, album / artist / playlist pages ----------

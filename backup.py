@@ -57,8 +57,8 @@ KEEP_AUTO = 7
 KEEP_PRE_RESTORE = 10
 AUTO_EVERY = 24 * 3600
 # Settings that travel with a backup: preferences, not secrets, URLs or per-device state.
-SETTINGS_KEYS = ("default_source", "ytmusic", "prefer_library", "autoplay_radio", "sponsorblock_keep", "replaygain",
-                 "lrc_sidecar", "lyrics_providers", "scrobble_enabled", "keep_lossless", "sponsorblock_play",
+SETTINGS_KEYS = ("default_source", "ytmusic", "prefer_library", "autoplay_radio", "replaygain",
+                 "lrc_sidecar", "lyrics_providers", "scrobble_enabled", "keep_lossless",
                  "replace_dead_tracks", "yt_personalize", "charts_country", "itunes_suggestions")
 _NAME = re.compile(r"^(auto|pre-restore)-(\d{8}-\d{6})(?:-(\d+))?\.json$")
 

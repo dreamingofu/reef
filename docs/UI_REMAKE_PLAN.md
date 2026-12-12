@@ -416,7 +416,7 @@ log (`/api/listens`).
   - **Appearance**: theme (Cover colours / Accent / Pure black), accent picker, player background (with preview
     sheet), seek bar style (Classic / Squiggly), ring style, lyrics style (size, blur on/off, word fill), home
     sections order.
-  - **Player**: autoplay/radio, swipe actions, double-tap seek, skip silence segments (SponsorBlock at play time),
+  - **Player**: autoplay/radio, swipe actions, double-tap seek,
     crossfade (later), sleep timer default.
   - **Sources & quality**: default source, Monochrome on/off, preferred codec, cellular vs Wi-Fi quality.
   - **Library & Keep**: download folder, Opus/FLAC, lyrics sidecar, ReplayGain, auto-keep liked.

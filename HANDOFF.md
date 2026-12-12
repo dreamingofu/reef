@@ -6,6 +6,22 @@ async correctness, batch 7 = tiny-art cache byte budget). The required audit / r
 later pushed and installed on the Android phone with the owner's authorization. Open: an unreproduced owner report
 (Home → Library stops playback), see CURRENT.
 
+## CURRENT: SponsorBlock removed (Music/Playtest, 2026-12-12)
+
+- **Baseline**: branch `dreamingofu/Music/Playtest`, `b370dbe`. Live deployment pending.
+- **Symptom** (owner): sections of downloaded and streamed songs jumped. Both paths reproduced on local media with a
+  mocked segment lookup: the web player seeked past the segment, and a keep with the cut on saved a shortened file.
+- **Decisions**: removed outright rather than defaulted off. Gone: the player's automatic skips, the cut on keep, the
+  settings `sponsorblock_play` / `sponsorblock_keep`, `REEF_SPONSORBLOCK`, `GET /api/segments/<id>`, `segments.py`.
+  Old `settings.json` / `reef.env` files and backups that still name them load as before (unknown keys are ignored; a
+  restore counts them as skipped), so the backup schema version is unchanged. Songs already saved are untouched: one
+  kept with the cut on stays shortened.
+- **Superseded below**: every SponsorBlock / `/api/segments` / `sponsorblock_*` mention in the dated Round entries
+  describes what shipped then, not the current app.
+- **Checks**: the retired-route, settings, backup, downloader and playback tests fail on `b370dbe` and pass here.
+  `node --test tests/js/` 228 passed; `python -m pytest -q` 3191 passed, 88 skipped, 4 live tests deselected;
+  `ruff check .` and `git diff --check` clean. Not checked on a phone.
+
 ## CURRENT supervision (read first; 2026-10-22, written for a session rotation)
 
 - **Owner's goal**: finish the current task, then the necessary whole-codebase refactors, implemented by Claude and
@@ -483,7 +499,7 @@ Pass the Navidrome password through the environment. Don't put it in a committed
   (runtime overrides of env defaults) sit on it; their files default next to history.json (Round 10).
 - `scrobble.py` (ListenBrainz queue + worker), `updater.py` (version check, in-app update child), `backup.py`
   (backup / restore / daily snapshots), `health.py` (`/api/health/sources`): Round 12.
-- `matching.py` (same-song scoring + `matches.json`), `segments.py` (SponsorBlock at play time): Round 13.
+- `matching.py` (same-song scoring + `matches.json`): Round 13.
 - `lyrics.py` (LRCLIB, the provider chain, cache, offset/pin, embedding) + `lyrics_providers.py` (SimpMusic,
   YouTube Music, BetterLyrics TTML, the text checks): Round 14.
 - `personal.py` (opt-in anonymous YouTube Music personalisation), `charts.py` (YouTube Music charts),

@@ -24,7 +24,6 @@ from mutagen.ogg import OggFileType
 from yt_dlp.postprocessor.common import PostProcessor
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 from yt_dlp.postprocessor.metadataparser import MetadataParserPP
-from yt_dlp.postprocessor.sponsorblock import SponsorBlockPP
 from yt_dlp.utils import sanitize_filename, sanitize_path
 
 import aliases
@@ -158,18 +157,6 @@ class _SquareCoverPP(FFmpegPostProcessor):
         return [], info
 
 
-class _SafeSponsorBlockPP(SponsorBlockPP):
-    """SponsorBlock is a nice-to-have: if its API is down, keep the track uncut instead of failing."""
-
-    def run(self, info):
-        try:
-            return super().run(info)
-        except Exception as e:
-            self.report_warning(f"SponsorBlock unavailable, keeping the track uncut: {e}")
-            return [], info
-
-
-SPONSOR_CATEGORIES = ["music_offtopic", "sponsor", "intro", "outro"]
 # REEF_YDL_EXTRA can tune yt-dlp but not rewire the keep pipeline or where files land.
 _PROTECTED = ("postprocessors", "progress_hooks", "paths", "outtmpl")
 
@@ -184,7 +171,7 @@ def _options(job):
             job["percent"] = 100
             job["status"] = "converting"
 
-    # Same order as yt-dlp's own get_postprocessors(): convert thumbnails, extract audio, cut, tag, embed.
+    # Same order as yt-dlp's own get_postprocessors(): convert thumbnails, extract audio, tag, embed.
     pps = [
         # Blank the description so the whole YouTube blurb doesn't end up in the comment tag.
         {"key": "MetadataParser", "when": "pre_process",
@@ -192,11 +179,6 @@ def _options(job):
         # Covers as JPEG; _SquareCoverPP (added in _run_ytdlp, after this) then crops them square.
         {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
         {"key": "FFmpegExtractAudio", "preferredcodec": AUDIO_FORMAT, "preferredquality": "0"},
-    ]
-    if settings.get("sponsorblock_keep"):
-        # The segments themselves are fetched by _SafeSponsorBlockPP (after_filter), added in _run_ytdlp.
-        pps.append({"key": "ModifyChapters", "remove_sponsor_segments": SPONSOR_CATEGORIES})
-    pps += [
         {"key": "FFmpegMetadata", "add_metadata": True},
         {"key": "EmbedThumbnail"},
     ]
@@ -229,10 +211,7 @@ def _options(job):
 def _custom_pps(ydl, hints=None):
     """(postprocessor, when) pairs that need our own classes, so they can't go in the options dict."""
     # add_post_processor appends, so the crop lands after the options' FFmpegThumbnailsConvertor (before_dl).
-    pps = [(_MusicTagsPP(ydl, hints), "pre_process"), (_SquareCoverPP(ydl), "before_dl")]
-    if settings.get("sponsorblock_keep"):
-        pps.append((_SafeSponsorBlockPP(ydl, categories=SPONSOR_CATEGORIES), "after_filter"))
-    return pps
+    return [(_MusicTagsPP(ydl, hints), "pre_process"), (_SquareCoverPP(ydl), "before_dl")]
 
 
 # ---------- where a keep is saved ----------
