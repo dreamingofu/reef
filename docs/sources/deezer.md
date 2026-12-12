@@ -1,5 +1,8 @@
 # Deezer (`sources/deezer.py`, `sources/gateway_audio.py`)
 
+> **Retired (2026-12-12).** Deezer is no longer a Reef source: nothing at runtime imports, lists or calls it. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Key `dz`, name Deezer. Song search, one song's tags and cover art from Deezer's public API; the song's own
 full-length FLAC through the signed `api.zarz.moe/v2` gateway (signed-session scope `dz`,
 `docs/sources/signed_session.md`).

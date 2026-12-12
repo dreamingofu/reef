@@ -214,7 +214,7 @@ class JioSaavn(Source):
         self._lock = threading.Lock()
 
     def enabled(self):
-        return DES is not None and bool(settings.get("jiosaavn"))
+        return DES is not None and "jiosaavn" in settings.SCHEMA and bool(settings.get("jiosaavn"))
 
     def _remember(self, meta, epoch):
         with self._lock:

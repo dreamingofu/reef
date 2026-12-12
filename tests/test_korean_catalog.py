@@ -73,9 +73,8 @@ SEARCH = ('<html><table class="list trackList"><tr trackId="2150694"><td><p clas
 
 # --- flag -------------------------------------------------------------------------------------------------------
 
-def test_enabled_is_false_while_the_flag_is_not_in_the_schema(monkeypatch):
+def test_enabled_is_false_while_the_flag_is_not_in_the_schema():
     src = BugsCatalog()
-    monkeypatch.delitem(settings.SCHEMA, "bugs_music")  # registered now (settings.py): take it out explicitly
     assert "bugs_music" not in settings.SCHEMA
     assert src.enabled() is False
 

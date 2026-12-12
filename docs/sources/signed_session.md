@@ -1,5 +1,8 @@
 # Signed-session host (`sources/signed_session.py`)
 
+> **Retired (2026-12-12).** The signed-session services are no longer a Reef source: nothing at runtime imports, lists or calls them. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Amazon Music, Deezer, Qobuz and Tidal audio in the Mornye/SpotiFLAC registry goes through one HTTPS gateway
 (`https://api.zarz.moe/v2`) that only answers HMAC-signed requests made with a per-install session. The owner
 obtains that session once per provider by opening the gateway's verification page (Connect); the page calls back

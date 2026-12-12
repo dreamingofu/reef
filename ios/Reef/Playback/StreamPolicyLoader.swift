@@ -1,7 +1,7 @@
 import Foundation
 
-/// Asks the current server what playback may do (`/api/sources` for the library source, `/api/settings` for
-/// `prefer_library` / `yt_personalize` / `ytmusic`) and hands the answer to the player. Only the latest load for
+/// Asks the current server what playback may do (`/api/sources` for the providers that are on, `/api/settings` for the
+/// library, `prefer_library` / `yt_personalize` / `ytmusic`) and hands the answer to the player. Only the latest load for
 /// the server still current lands; any failure leaves the policy unknown (nil), which streams every track's own id
 /// and sends no personalisation. A server change outdates every load still on its way, even one for an address that
 /// comes back (A → B → A).

@@ -234,8 +234,8 @@ def private_files(tmp_path):
 
 def test_off_unregistered_and_described_truthfully():
     src = deezer.SOURCE
-    assert settings.SCHEMA[deezer.FLAG]["type"] == "bool" and settings.get(deezer.FLAG) is False and src.enabled() is False
-    assert "dz" not in sources.SOURCES and [s for s in sources.ALL if s.key == "dz"] == [src]
+    assert deezer.FLAG not in settings.SCHEMA and src.enabled() is False  # retired: no setting turns it on
+    assert "dz" not in sources.SOURCES and "dz" not in [s.key for s in sources.ALL]
     d = src.describe()
     assert d["key"] == "dz" and d["name"] == "Deezer" and d["can_keep"] is False and d["codec_label"] == "FLAC"
     assert d["requires_connection"] is True and d["playback"] == "direct" and d["catalog_only"] is False

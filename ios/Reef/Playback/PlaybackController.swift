@@ -16,11 +16,6 @@ import Observation
 /// when the server allows it (`StreamPolicy`), falling back to its own id once per selection if that copy fails.
 /// The queue, position and modes are saved per server (`PlaybackSessionStoring`) and come back paused. Plays are
 /// reported to the listen log as the seconds actually heard (`ListenRecord`).
-///
-/// A stream id of a signed-gateway service (`am`, `dz`, `qb`, `td`: the id actually chosen, so a library copy is
-/// never gated) loads only once the server's `GET /api/connections` says that service is connected; otherwise the
-/// row fails with what to do in Settings. AVPlayer can't read a stream's error body, so a final failure of such a
-/// stream asks the same once more, and says what to do when the service's state explains it.
 @MainActor
 @Observable
 final class PlaybackController {
@@ -91,23 +86,6 @@ final class PlaybackController {
     /// The library copy failed during this selection: stream the track's own id.
     @ObservationIgnored private var libraryCopyFailed = false
     @ObservationIgnored private var matchTask: Task<Void, Never>?
-    /// The connection check a signed-gateway stream waits for before it loads.
-    @ObservationIgnored private var preflightTask: Task<Void, Never>?
-    /// That check belongs to a retry with a fresh upstream URL: a Pause keeps that need for the next Play.
-    @ObservationIgnored private var preflightNeedsFreshURL = false
-    /// The command revision that check may still start audio for: the one it began under, or a later Play.
-    @ObservationIgnored private var preflightRevision: UInt64 = 0
-    /// The one connection check after a signed-gateway stream finally failed.
-    @ObservationIgnored private var diagnosticTask: Task<Void, Never>?
-    /// Grows with every `load`: a connection check belongs to one.
-    @ObservationIgnored private var loadAttempt: UInt64 = 0
-    /// Grows with every server change (A → B → A included): nothing awaited for an earlier server lands.
-    @ObservationIgnored private var serverGeneration: UInt64 = 0
-    /// The signed stream id found connected in this selection and server generation: its automatic retries load
-    /// without asking again.
-    @ObservationIgnored private var verifiedStream: (id: String, selection: UInt64, server: UInt64)?
-    /// The id the current load streams.
-    @ObservationIgnored private var activeStreamID: String?
     /// What the server allows (library copies, personalisation), for `api.server` only; nil while unknown.
     @ObservationIgnored private(set) var policy: StreamPolicy?
     /// The current selection's play, for the listen log.
@@ -198,11 +176,7 @@ final class PlaybackController {
             return
         }
         guard isReady else {
-            // Still loading or waiting for a retry: the ready handler starts audio. A connection check still on its
-            // way may start it too, since Play is what it waits for.
-            if preflightTask != nil {
-                preflightRevision = commandRevision
-            }
+            // Still loading or waiting for a retry: the ready handler starts audio.
             publishNowPlaying()
             return
         }
@@ -219,13 +193,6 @@ final class PlaybackController {
             cancelMatch()
             needsReload = true
         }
-        if preflightTask != nil {
-            // Nothing loads after a Pause: Play checks the connection again.
-            reloadNeedsFreshURL = preflightNeedsFreshURL
-            cancelConnectionChecks()
-            needsReload = true
-        }
-        cancelDiagnostic()
         engine.pause()
         listen?.resetBaseline()
         checkpointListen()
@@ -308,7 +275,6 @@ final class PlaybackController {
     /// retry or match); the new server's own session comes back, paused.
     func serverDidChange(to api: ReefAPI) {
         commandRevision += 1
-        serverGeneration += 1
         saveSession()
         closeListen(skipped: true)
         reset()
@@ -494,10 +460,6 @@ final class PlaybackController {
                       newSelection: Bool = true) {
         cancelRetry()
         cancelMatch()
-        cancelConnectionChecks()
-        cancelDiagnostic()
-        loadAttempt += 1
-        activeStreamID = nil
         if !isRetry {
             retryCount = 0
         }
@@ -528,25 +490,19 @@ final class PlaybackController {
             match(entry)
             return
         }
-        let streamID = policy.map { $0.streamID(for: track, libraryCopyFailed: libraryCopyFailed) } ?? track.id
+        let streamID = StreamPolicy.streamID(for: track, policy: policy, libraryCopyFailed: libraryCopyFailed)
         guard let streamID else {
-            // The server turned this source off (and there is no usable library copy): say so, load nothing.
+            // Nothing may stream it: its source is off on the server, or a retired provider's song has no saved copy
+            // to play. Say so, load nothing.
             activeLoad = nil
             isStreamingLibraryCopy = false
             engine.stop()
             wantsToPlay = false
             needsReload = true
-            status = .failed("This song's source is turned off on the server. Turn it on in Reef's settings, or skip it.")
+            status = .failed(TrackID.retiredNames[track.sourceKey].map {
+                "Reef no longer plays songs from \($0), and no saved copy of this one is available. Skip it."
+            } ?? "This song's source is turned off on the server. Turn it on in Reef's settings, or skip it.")
             publishNowPlaying()
-            return
-        }
-        if let key = Self.signedProvider(of: streamID), !(isRetry && isVerified(streamID)) {
-            // A signed-gateway service: nothing loads until the server says it is connected.
-            activeLoad = nil
-            isStreamingLibraryCopy = false
-            engine.stop()
-            publishNowPlaying()
-            checkConnection(key, thenStream: streamID, of: entry, index: index, fresh: fresh)
             return
         }
         startStream(streamID, of: track, fresh: fresh)
@@ -557,127 +513,21 @@ final class PlaybackController {
         loadCounter += 1
         let id = MediaLoadID(rawValue: loadCounter)
         activeLoad = id
-        activeStreamID = streamID
         isStreamingLibraryCopy = streamID != track.id
         engine.load(api.streamURL(for: streamID, fresh: fresh), id: id)
         publishNowPlaying()
-    }
-
-    /// Asks the current server once (`GET /api/connections`, status only: it never connects) whether `key` is
-    /// connected, then streams `streamID`, but only while this is still the same load, selection, row, server
-    /// (generation too) and stream id, the listener still wants to play and gave no newer command but Play. A newer
-    /// command that didn't load anything itself (a seek, a queue edit) leaves the row paused for Play to check again.
-    /// Anything other than connected fails the row with what to do; nothing else is loaded instead.
-    private func checkConnection(_ key: ProviderKey, thenStream streamID: String, of entry: QueueEntry, index: Int,
-                                 fresh: String?) {
-        let api = self.api
-        let attempt = loadAttempt
-        let selection = self.selection
-        let server = serverGeneration
-        preflightRevision = commandRevision
-        preflightNeedsFreshURL = fresh != nil
-        preflightTask = Task { [weak self] in
-            let outcome: Result<[ProviderConnection], any Error>
-            do {
-                outcome = .success(try await api.connections())
-            } catch {
-                outcome = .failure(error)
-            }
-            guard let self, !Task.isCancelled, self.loadAttempt == attempt, self.selection == selection,
-                  self.serverGeneration == server, self.api.server == api.server,
-                  self.currentEntry?.id == entry.id else { return }
-            self.preflightTask = nil
-            guard self.wantsToPlay, self.commandRevision == self.preflightRevision else {
-                self.needsReload = true
-                self.reloadNeedsFreshURL = fresh != nil
-                self.wantsToPlay = false
-                self.status = .paused
-                self.publishNowPlaying()
-                return
-            }
-            let track = entry.track
-            let chosen = self.policy.map { $0.streamID(for: track, libraryCopyFailed: self.libraryCopyFailed) }
-                ?? track.id
-            guard chosen == streamID else {
-                // The server's policy changed meanwhile: choose again (and check again only for a signed id).
-                self.load(index: index, resumeAt: self.pendingSeek ?? self.elapsed, fresh: fresh, isRetry: true,
-                          newSelection: false)
-                return
-            }
-            switch outcome {
-            case .success(let rows):
-                guard let row = rows.first(where: { $0.key == key }) else {
-                    self.failBeforeLoading(ProviderConnections.describe(ReefAPIError.httpStatus(404)))
-                    return
-                }
-                if let problem = row.playbackProblem {
-                    self.failBeforeLoading(problem)
-                    return
-                }
-                self.verifiedStream = (streamID, selection, server)
-                self.startStream(streamID, of: track, fresh: fresh)
-            case .failure(let error):
-                self.failBeforeLoading(ProviderConnections.describe(error))
-            }
-        }
-    }
-
-    /// The connection check said the stream can't play: nothing is loaded, Play checks again.
-    private func failBeforeLoading(_ message: String) {
-        activeLoad = nil
-        activeStreamID = nil
-        isStreamingLibraryCopy = false
-        wantsToPlay = false
-        needsReload = true
-        status = .failed(message)
-        publishNowPlaying()
-    }
-
-    private func isVerified(_ streamID: String) -> Bool {
-        guard let verifiedStream else { return false }
-        return verifiedStream.id == streamID && verifiedStream.selection == selection
-            && verifiedStream.server == serverGeneration
-    }
-
-    /// The signed-gateway service a stream id belongs to, nil for every other source (`nd`, `yt`, `mc`, …).
-    private static func signedProvider(of streamID: String) -> ProviderKey? {
-        ProviderKey(rawValue: TrackID.sourceKey(streamID))
-    }
-
-    /// The load `failed` finally failed with `message`: one connection check of its service, whose state replaces the
-    /// player's text when it explains the failure. Only while nothing happened since (no command, load, selection or
-    /// server change); a missing row or a failed check keeps the player's text. Never loads or plays anything.
-    private func diagnose(_ key: ProviderKey, failed: MediaLoadID?, streamID: String, message: String) {
-        let api = self.api
-        let selection = self.selection
-        let server = serverGeneration
-        let revision = commandRevision
-        diagnosticTask = Task { [weak self] in
-            let rows = try? await api.connections()
-            guard let self, !Task.isCancelled, let failed, self.failedLoad == failed, self.activeLoad == failed,
-                  self.activeStreamID == streamID, self.selection == selection, self.serverGeneration == server,
-                  self.api.server == api.server, self.commandRevision == revision,
-                  self.status == .failed(message) else { return }
-            self.diagnosticTask = nil
-            guard let problem = rows?.first(where: { $0.key == key })?.playbackProblem else { return }
-            self.status = .failed(problem)
-            self.publishNowPlaying()
-        }
     }
 
     /// Makes `index` current without loading it: paused, at `position`, loaded by the next Play.
     private func prepare(index: Int, at position: Double = 0) {
         cancelRetry()
         cancelMatch()
-        cancelConnectionChecks()
-        cancelDiagnostic()
         closeListen(skipped: true)
         selection += 1
         libraryCopyFailed = false
         retryCount = 0
         queueState.select(index)
         activeLoad = nil
-        activeStreamID = nil
         isReady = false
         failedLoad = nil
         pendingSeek = nil
@@ -839,9 +689,6 @@ final class PlaybackController {
             engine.pause()
             status = .failed(message)
             publishNowPlaying()
-            if let streamID = activeStreamID, let key = Self.signedProvider(of: streamID) {
-                diagnose(key, failed: activeLoad, streamID: streamID, message: message)
-            }
             return
         }
         retryCount += 1
@@ -897,26 +744,11 @@ final class PlaybackController {
         matchTask = nil
     }
 
-    private func cancelConnectionChecks() {
-        preflightTask?.cancel()
-        preflightTask = nil
-        preflightNeedsFreshURL = false
-    }
-
-    private func cancelDiagnostic() {
-        diagnosticTask?.cancel()
-        diagnosticTask = nil
-    }
-
     /// Forgets the queue and everything about the current load (no session write).
     private func reset() {
         cancelRetry()
         cancelMatch()
-        cancelConnectionChecks()
-        cancelDiagnostic()
         activeLoad = nil
-        activeStreamID = nil
-        verifiedStream = nil
         isReady = false
         isInterrupted = false
         playRequestedDuringInterruption = false

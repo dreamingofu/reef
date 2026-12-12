@@ -17,7 +17,7 @@ struct HealthStatusView: View {
         case .loaded(let health):
             LabeledContent("Reef", value: health.reef)
                 .accessibilityIdentifier("server.status")
-            LabeledContent("Sources", value: health.sources.joined(separator: ", "))
+            LabeledContent("Sources", value: health.providers.joined(separator: ", "))
                 .accessibilityIdentifier("server.sources")
         }
     }

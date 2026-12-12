@@ -12,6 +12,7 @@ import config
 import errors
 import lyrics
 import lyrics_search as LS
+import legacy
 import sources
 import ytmusic
 
@@ -359,6 +360,7 @@ def test_unverified_songs_are_never_searched_on_the_selected_source(env):
 def test_a_signed_sources_typed_failure_is_its_own_answer(env, monkeypatch):
     dz = Src("dz")
     dz.error = errors.ProviderFailure("dz", "connection_required", reason="not_connected")
+    legacy.install(monkeypatch)
     monkeypatch.setitem(sources.SOURCES, "dz", dz)
     env.found = [ytm(V1)]
     env.lrclib.records = [rec()]
@@ -395,7 +397,7 @@ def test_a_missing_source_is_the_default_source_as_in_search(env, monkeypatch):
 
 
 def test_an_unknown_or_disabled_source_is_a_400(env, monkeypatch):
-    for key in ("zz", "mc"):  # mc: implemented, but not enabled here
+    for key in ("zz", "mc", "nd"):  # a retired provider and the library aren't search sources
         r = env.get("never gonna give", key)
         assert r.status_code == 400 and r.get_json() == {"error": "unknown source", "code": "unknown_source",
                                                          "reason": "", "retryable": False}, key

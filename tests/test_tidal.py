@@ -231,8 +231,8 @@ def private_files(tmp_path):
 
 def test_off_unregistered_and_described_truthfully():
     src = tidal.SOURCE
-    assert settings.SCHEMA[tidal.FLAG]["type"] == "bool" and settings.get(tidal.FLAG) is False and src.enabled() is False
-    assert "td" not in sources.SOURCES and [s for s in sources.ALL if s.key == "td"] == [src]
+    assert tidal.FLAG not in settings.SCHEMA and src.enabled() is False  # retired: no setting turns it on
+    assert "td" not in sources.SOURCES and "td" not in [s.key for s in sources.ALL]
     d = src.describe()
     assert d["key"] == "td" and d["name"] == "Tidal" and d["can_keep"] is False
     assert d["requires_connection"] is True and d["playback"] == "direct" and d["catalog_only"] is False

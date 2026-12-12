@@ -1,5 +1,8 @@
 # TIDAL direct client (`sources/tidal_direct.py`)
 
+> **Retired (2026-12-12).** TIDAL is no longer a Reef source: nothing at runtime imports, lists or calls it. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Key `td`. Links the owner's own TIDAL account to Reef through TIDAL's documented public OAuth 2.1
 authorization-code flow with PKCE (S256), and fetches one track's official MPEG-DASH manifest from the documented
 TIDAL API. No third-party gateway, proxy or fallback, no vendor SDK, no device login, no client secret, no

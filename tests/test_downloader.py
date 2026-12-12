@@ -521,15 +521,16 @@ def generic_keep(keep_dir, monkeypatch):
     monkeypatch.setitem(downloader.sources.SOURCES, "mc", _KeepSource())
     monkeypatch.setattr(downloader.streamer, "resolve", lambda tid: {"url": "http://mc/" + tid, "ext": "flac"})
     monkeypatch.setattr(downloader, "_fetch", lambda job, entry, dest, tid=None: dest.write_text(f"flac of {tid}"))
-    monkeypatch.setattr(downloader, "_convert", lambda src, ext, dest, fmt=None: shutil.copy(src, dest))
+    monkeypatch.setattr(downloader, "_convert", lambda src, ext, dest: shutil.copy(src, dest))
     monkeypatch.setattr(downloader, "_tag", lambda *a, **k: None)
     monkeypatch.setattr(downloader, "_length", lambda p: None)
+    monkeypatch.setattr(downloader, "AUDIO_FORMAT", "flac")
     return keep_dir
 
 
 def _keep_generic(tid):
     job = downloader._new_job(tid, "", "")
-    downloader._run_generic(job, fmt="flac")
+    downloader._run_generic(job)
     return job["file"]
 
 
@@ -654,3 +655,13 @@ def test_a_kept_youtube_song_keeps_its_full_length(keep_dir, monkeypatch, tmp_pa
                          capture_output=True, text=True, check=True).stdout
     assert float(out) == pytest.approx(6, abs=0.2)
     assert asked == []
+
+
+def test_a_keep_carries_the_length_the_client_showed(monkeypatch):
+    monkeypatch.setattr(downloader, "_queue", queue.Queue())
+    monkeypatch.setattr(downloader, "_jobs", {})
+    history._file.save([])
+    c = app.app.test_client()
+    r = c.post("/api/download", json={"id": V1, "title": "Despacito", "duration": 229.4})
+    assert r.status_code == 202 and r.get_json()["duration"] == 229.4
+    assert c.post("/api/download", json={"id": V2, "duration": "nan"}).get_json()["duration"] is None

@@ -1,5 +1,8 @@
 # Direct provider connections (Amazon Music, Deezer, Qobuz, TIDAL)
 
+> **Retired (2026-12-12).** These four services are no longer a Reef source: nothing at runtime imports, lists or calls them. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Reef connects these four services through its own backend only. The third-party signed gateway the first adapters
 used (api.zarz.moe, ported from Mornye: [signed_session.md](signed_session.md)) is retired from every production
 path: `signed_session.default_host()` returns `sources/provider_connections.py`'s `ProviderConnections`, never a

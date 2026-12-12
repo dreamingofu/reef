@@ -39,7 +39,6 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(ytmusic, "YTMusic", object)  # enabled() also needs the package
     search = Search()
     monkeypatch.setattr(ytmusic, "search", search)
-    monkeypatch.setattr(sources, "SOURCES", {k: v for k, v in sources.SOURCES.items() if k != "mc"})
     history.HISTORY_FILE.unlink(missing_ok=True)
     yield search
     history.HISTORY_FILE.unlink(missing_ok=True)
@@ -117,7 +116,8 @@ def test_manual_fix_without_lookup_and_bad_input(client, env, monkeypatch):
     r = client.put("/api/match/imp:7", json={"id": "youtu.be/dQw4w9WgXcQ", "title": "Never", "artist": "Rick"})
     assert r.status_code == 200 and r.get_json()["track"]["id"] == "dQw4w9WgXcQ"
     assert r.get_json()["track"]["title"] == "Never"
-    assert client.put("/api/match/imp:7", json={"id": "mc:123"}).get_json()["track"]["id"] == "mc:123"
+    assert client.put("/api/match/imp:7", json={"id": "nd:123"}).get_json()["track"]["id"] == "nd:123"
+    assert client.put("/api/match/imp:7", json={"id": "mc:123"}).status_code == 400  # nothing plays it any more
     assert client.put("/api/match/imp:7", json={"id": "https://example.com/x"}).status_code == 400
     assert client.put("/api/match/imp:7", json={}).status_code == 400
     assert client.put("/api/match/" + "x" * 201, json={"id": "dQw4w9WgXcQ"}).status_code == 404
@@ -149,7 +149,7 @@ def test_replace_threshold_is_stricter_than_match(client, env):
     assert post(client, "/api/replace", {"track": DEAD}).status_code == 404
 
 
-def test_replace_uses_monochrome_when_youtube_falls_short(client, env, monkeypatch):
+def test_replace_asks_youtube_music_only(client, env, monkeypatch):
     env.default = []
 
     class FakeMC:
@@ -157,12 +157,11 @@ def test_replace_uses_monochrome_when_youtube_falls_short(client, env, monkeypat
         search = Search(default=[{"id": "mc:42", "title": "Despacito", "channel": "Luis Fonsi, Daddy Yankee",
                                   "duration": 229, "source": "mc"}])
     monkeypatch.setitem(sources.SOURCES, "mc", FakeMC())
-    body = post(client, "/api/replace", {"track": DEAD}).get_json()
-    assert body["track"]["id"] == "mc:42" and body["source"] == "mc"
-    # a near-certain YouTube Music hit never asks Monochrome
-    FakeMC.search.asked.clear()
+    assert post(client, "/api/replace", {"track": DEAD}).status_code == 404
     env.default = [OTHER]
-    assert post(client, "/api/replace", {"track": DEAD}).get_json()["source"] == "yt"
+    old = {**DEAD, "id": "mc:42"}  # a song of a retired provider plays as YouTube's recording of it
+    body = post(client, "/api/replace", {"track": old}).get_json()
+    assert body["track"]["id"] == "bbbbbbbbbbb" and body["source"] == "yt" and body["replaced"] == "mc:42"
     assert FakeMC.search.asked == []
 
 

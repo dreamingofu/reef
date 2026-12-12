@@ -5,9 +5,8 @@ import Foundation
 /// radio, kept tracks (`/api/history`), likes, local playlists, Navidrome's newest albums (`/api/library/recent`),
 /// keeps (`/api/jobs`), settings (read only), lyrics. Writes: likes, local playlists, keeps (`/api/download`,
 /// `/api/download/batch`) and deleting a kept copy (`DELETE /api/history/<id>`), all on the server, never the phone,
-/// placeholder matches (`/api/match`), listens and opt-in personalisation reports. Service connections
-/// (`/api/connections`) come from `connection_api.py`: a server without them answers 404, and Connect starts only on
-/// rows marked `reef-direct-v1`. Audio streams from `/api/stream/<id>` (Range-capable, played by AVPlayer; nothing is
+/// placeholder matches (`/api/match`), listens and opt-in personalisation reports. The app no longer
+/// calls the service connections below (`/api/connections`, retired). Audio streams from `/api/stream/<id>` (Range-capable, played by AVPlayer; nothing is
 /// downloaded to the phone); art from `/api/art` and `/api/cover`.
 ///
 /// Writes send no `Origin` / `Sec-Fetch-Site`, so `refuse_cross_site` lets them through like any non-browser client.
@@ -92,7 +91,7 @@ struct ReefAPI: Sendable {
         return try await get("api/search/lyrics", query: parameters)
     }
 
-    // MARK: - Service connections (docs/sources/connections.md, ios/DIRECT_PROVIDERS.md)
+    // MARK: - Service connections (retired: only the isolated tests call these; ios/DIRECT_PROVIDERS.md)
 
     /// The four provider services and their connection state; reading never connects.
     func connections() async throws -> [ProviderConnection] {

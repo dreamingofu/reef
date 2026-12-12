@@ -35,8 +35,8 @@ To update later: re-run the same command (it does `git pull` and restarts).
 | `REEF_NAVIDROME_USER` / `_PASS` | | Navidrome admin login for `startScan` |
 | `REEF_PASSWORD` | empty | If set, Reef asks for this password (HTTP Basic) |
 | `REEF_AUDIO_FORMAT` | `opus` | Any ffmpeg audio codec yt-dlp accepts (`opus`, `mp3`, `flac`, `m4a`) |
-| `REEF_DEFAULT_SOURCE` | `yt` | Search source when the client sends no `src`: `yt`, `mc` or `nd` (see [Sources](#sources)) |
-| `REEF_TRACKS_API` | `https://tracks.monochrome.st` | Monochrome tracks API instance(s), comma-separated, tried with failover; empty disables the `mc` source |
+| `REEF_DEFAULT_SOURCE` | `yt` | Search source when the client sends no `src`: `yt`, `sc`, `sp` or `ap`; anything else means `yt` (see [Sources](#sources)) |
+| `REEF_SOUNDCLOUD` / `REEF_SPOTIFY_WEB` / `REEF_APPLE_MUSIC` | `0` | `1` turns that provider on (also in Settings; takes a restart) |
 | `REEF_PIPED_INSTANCES` | empty | Piped API instance(s), comma-separated: fallback for YouTube search/stream when yt-dlp fails (see [Sources](#sources)) |
 | `REEF_INVIDIOUS_INSTANCES` | empty | Invidious API instance(s), comma-separated: same fallback role, tried after Piped; streams are proxied by the instance (`local=true`) |
 | `REEF_HISTORY_FILE` | `~/reef/history.json` | Where kept tracks are recorded |
@@ -44,14 +44,23 @@ To update later: re-run the same command (it does `git pull` and restarts).
 
 ## Sources
 
-The search screen has a chip per enabled source (hidden when only YouTube is on). Track ids are
+Reef has four music providers, and the search screen a chip per one that is on (hidden when only YouTube is). Track ids are
 `<key>:<id>` for non-YouTube sources; YouTube ids stay bare, so old history and bookmarks keep working.
 
 | Key | Chip | Enabled when | Plays | Keep (+) |
 |---|---|---|---|---|
 | `yt` | YouTube | always | m4a/AAC via yt-dlp | yt-dlp → `REEF_AUDIO_FORMAT` |
-| `mc` | Monochrome | `REEF_TRACKS_API` non-empty | lossless FLAC from the tracks API | download, ffmpeg → `REEF_AUDIO_FORMAT` (copy when it is already that), tags + cover via mutagen |
-| `nd` | Library | Navidrome login set | the original file (`stream?format=raw`) | already in the library |
+| `sc` | SoundCloud | `REEF_SOUNDCLOUD=1` | SoundCloud's own full-length stream | no |
+| `sp` | Spotify | `REEF_SPOTIFY_WEB=1` | the same song, matched on YouTube | no |
+| `ap` | Apple Music | `REEF_APPLE_MUSIC=1` | the same song, matched on YouTube | no |
+
+Navidrome is Reef's storage, not a source: it is never listed or searched as one. With its login set, kept songs stream
+their library copy (`nd:<id>`, the original file); `GET /api/settings` says so in `library: {enabled}`.
+
+Other providers (Monochrome, JioSaavn, Bugs, Melon, Genie, Amazon Music, Deezer, Qobuz, TIDAL) were removed. Old
+settings for them are ignored and left in place. Their songs stay in likes, playlists and the library: a kept one plays
+from its saved file or its Navidrome copy. One that was never kept can't play any more: the web player looks for the
+same song on YouTube instead, the iPhone app says so.
 
 YouTube can fall back to Piped and then Invidious (`REEF_PIPED_INSTANCES`, `REEF_INVIDIOUS_INSTANCES`): they are
 used only when yt-dlp fails, are off by default, and need instances that allow API access (many public ones don't).
@@ -79,14 +88,14 @@ Sources live in `sources/` (one module each, registered in `sources/__init__.py`
 
 | Route | |
 |---|---|
-| `GET /api/search?q=&src=` | top results from source `src` (`yt`, `mc`, `nd`; default `REEF_DEFAULT_SOURCE`) |
+| `GET /api/search?q=&src=` | top results from provider `src` (`yt`, `sc`, `sp`, `ap`; default `REEF_DEFAULT_SOURCE`); 400 for any other or one that is off |
 | `GET /api/search/lyrics?q=&source=` | songs whose lyrics hold the phrase `q` (3+ words), as `/api/search`'s array for enabled source `source` (default `REEF_DEFAULT_SOURCE`, as `/api/search`); typed `{error,code,reason,retryable}` on failure ([docs/lyrics_search.md](docs/lyrics_search.md)) |
-| `GET /api/sources` | enabled sources `[{key,name,can_keep,codec_label,default}]` |
-| `GET /api/stream/<id>` | proxied audio (`<id>` is a bare YouTube id or `mc:…` / `nd:…`) |
+| `GET /api/sources` | providers that are on `[{key,name,can_keep,codec_label,default}]` (never the library) |
+| `GET /api/stream/<id>` | proxied audio (`<id>` is a bare YouTube id, `sc:…` / `sp:…` / `ap:…`, or `nd:…` for the library). A removed provider's id plays only its saved copy, else 404 `{error,block:"GONE"}` |
 | `POST /api/prefetch` `{ids}` | warm stream URLs for up to 5 ids (202) |
-| `POST /api/download` `{id,title,channel?}` | enqueue (400 for sources that can't keep, e.g. `nd`) |
+| `POST /api/download` `{id,title,channel?}` | enqueue (400 for anything but YouTube) |
 | `GET /api/jobs` · `DELETE /api/jobs/<id>` | job list / dismiss |
-| `GET /api/art/<id>?size=` | track artwork (64-1000 px): Navidrome cover if kept and scanned, else the source's art (302 to YouTube's thumbnail / Monochrome's artwork, Navidrome cover bytes); 404 when there is none |
+| `GET /api/art/<id>?size=` | track artwork (64-1000 px): Navidrome cover if kept and scanned, else the source's art (302 to its image host, Navidrome cover bytes); 404 when there is none |
 | `GET /api/tiles` | home tiles `[{label,color,query,ids}]`; `ids` is empty until the first refresh |
 | `GET /api/health` | Reef + Navidrome status, `yt_client`, `yt_backend` (which of yt-dlp / piped / invidious last answered search and resolve), `yt_fallbacks`, last `stream_timing`, enabled `sources` |
 

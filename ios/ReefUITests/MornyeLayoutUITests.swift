@@ -193,11 +193,12 @@ final class MornyeLayoutUITests: XCTestCase {
         XCTAssertTrue(app.textFields["server.address"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["settings.done"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["server.sources"].firstMatch.waitForExistence(timeout: 10))
-        let connect = app.buttons["connection.td.connect"]
-        for _ in 0..<8 where !connect.exists {
+        // No service connections: the screen ends with the server's status.
+        for _ in 0..<3 {
             app.swipeUp()
         }
-        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        let connections = NSPredicate(format: "identifier BEGINSWITH 'connection.' OR label == 'Services'")
+        XCTAssertEqual(app.descendants(matching: .any).matching(connections).count, 0)
         // Leaving the tab and coming back keeps the app's player and the tab bar.
         app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))

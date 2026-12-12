@@ -7,9 +7,9 @@ import Testing
 struct QueueTests {
     private static let a = Track(id: "aaaaaaaaaa1", title: "A", artist: "X", duration: 100)
     private static let b = Track(id: "nd:b", title: "B", artist: "X", duration: 100)
-    private static let c = Track(id: "mc:c", title: "C", artist: "X", duration: 100)
-    private static let d = Track(id: "mc:d", title: "D", artist: "X", duration: 100)
-    private static let e = Track(id: "mc:e", title: "E", artist: "X", duration: 100)
+    private static let c = Track(id: "sc:c", title: "C", artist: "X", duration: 100)
+    private static let d = Track(id: "sc:d", title: "D", artist: "X", duration: 100)
+    private static let e = Track(id: "sc:e", title: "E", artist: "X", duration: 100)
 
     private func playing(_ tracks: [Track], at index: Int = 0, seed: UInt64 = 7) -> PlaybackHarness {
         let h = PlaybackHarness(seed: seed)
@@ -31,14 +31,14 @@ struct QueueTests {
         h.controller.remove(entries[0].id)
         #expect(h.controller.currentEntry?.id == entries[2].id)
         #expect(h.controller.currentIndex == 1)
-        #expect(h.controller.queueIDs == ["nd:b", "aaaaaaaaaa1", "mc:c"])
+        #expect(h.controller.queueIDs == ["nd:b", "aaaaaaaaaa1", "sc:c"])
         #expect(h.engine.loads.count == 1)
 
         // Moving rows around it keeps it too.
         h.controller.playNext([Self.d])
         h.controller.moveUpcoming(fromOffsets: [0], toOffset: 2)
         #expect(h.controller.currentEntry?.id == entries[2].id)
-        #expect(h.controller.queueIDs == ["nd:b", "aaaaaaaaaa1", "mc:c", "mc:d"])
+        #expect(h.controller.queueIDs == ["nd:b", "aaaaaaaaaa1", "sc:c", "sc:d"])
         #expect(h.engine.loads.count == 1)
     }
 
@@ -130,11 +130,11 @@ struct QueueTests {
         let h = playing([Self.a, Self.b])
         h.controller.addToQueue([Self.c])
         h.controller.playNext([Self.d, Self.a])
-        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "mc:d", "aaaaaaaaaa1", "nd:b", "mc:c"])
+        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "sc:d", "aaaaaaaaaa1", "nd:b", "sc:c"])
         #expect(h.controller.currentIndex == 0)
         #expect(h.engine.loads.count == 1)
         h.engine.emit(.ended)
-        #expect(h.controller.currentTrack?.id == "mc:d")
+        #expect(h.controller.currentTrack?.id == "sc:d")
     }
 
     @Test func addingToAnEmptyQueueSelectsItPausedWithoutLoading() {
@@ -177,17 +177,17 @@ struct QueueTests {
         // Edits while shuffled: Play Next, Add to Queue, a removal, a move to another row.
         h.controller.playNext([Self.e])
         h.controller.addToQueue([Self.a])
-        let removed = h.controller.entries.first { $0.track.id == "mc:c" }!.id
+        let removed = h.controller.entries.first { $0.track.id == "sc:c" }!.id
         h.controller.remove(removed)
         h.engine.emit(.ended)
         let current = h.controller.currentEntry!.id
-        #expect(h.controller.currentTrack?.id == "mc:e")
+        #expect(h.controller.currentTrack?.id == "sc:e")
 
         h.controller.setShuffle(false)
         #expect(!h.controller.isShuffled)
         // The original order without the removed row, Play Next right after the row it followed, the added row
         // at the end; still on the same occurrence.
-        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "mc:e", "nd:b", "mc:d", "aaaaaaaaaa1"])
+        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "sc:e", "nd:b", "sc:d", "aaaaaaaaaa1"])
         #expect(h.controller.currentEntry?.id == current)
         #expect(h.controller.currentIndex == 1)
     }
@@ -197,10 +197,10 @@ struct QueueTests {
         h.controller.setShuffle(true)
         h.controller.play([Self.a, Self.b, Self.c, Self.d, Self.e], startingAt: 3)
         #expect(h.controller.currentIndex == 0)
-        #expect(h.controller.currentTrack?.id == "mc:d")
-        #expect(Set(h.controller.queueIDs) == ["aaaaaaaaaa1", "nd:b", "mc:c", "mc:d", "mc:e"])
+        #expect(h.controller.currentTrack?.id == "sc:d")
+        #expect(Set(h.controller.queueIDs) == ["aaaaaaaaaa1", "nd:b", "sc:c", "sc:d", "sc:e"])
         h.controller.setShuffle(false)
-        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "nd:b", "mc:c", "mc:d", "mc:e"])
+        #expect(h.controller.queueIDs == ["aaaaaaaaaa1", "nd:b", "sc:c", "sc:d", "sc:e"])
         #expect(h.controller.currentIndex == 3)
     }
 

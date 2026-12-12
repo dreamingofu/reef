@@ -1,5 +1,8 @@
 # Signed-session sources in Reef (Amazon Music, Deezer, Qobuz, Tidal)
 
+> **Retired (2026-12-12).** The signed-session services are no longer a Reef source: nothing at runtime imports, lists or calls them. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 How the four signed-gateway adapters ([amazon.md](amazon.md), [deezer.md](deezer.md), [qobuz.md](qobuz.md),
 [tidal.md](tidal.md)) are wired into the server: registry and flags, the connections Blueprint
 ([connections.md](connections.md)), typed failures, direct CDN files, materialized files and the fences that keep a

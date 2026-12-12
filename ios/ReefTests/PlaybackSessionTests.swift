@@ -10,7 +10,7 @@ struct PlaybackSessionTests {
                                     libraryID: "lib7", explicit: true)
     private static let placeholder = Track(id: "pq:0123abcd", title: "Imported", artist: "Band", duration: 201,
                                            matchKey: "band - imported")
-    private static let other = Track(id: "mc:9", title: "Other", artist: "M", duration: 50)
+    private static let other = Track(id: "sc:9", title: "Other", artist: "M", duration: 50)
     private static let serverB = ServerAddress("http://b.test")!
 
     private func scratch() -> URL {
@@ -68,7 +68,7 @@ struct PlaybackSessionTests {
 
         let badTrack = try JSONDecoder().decode(PlaybackSession.self, from: Data(
             String(decoding: JSONEncoder().encode(good), as: UTF8.self)
-                .replacingOccurrences(of: "\"mc:9\"", with: "\"mc:bad id\"").utf8))
+                .replacingOccurrences(of: "\"sc:9\"", with: "\"sc:bad id\"").utf8))
         #expect(badTrack.restored() == nil)
 
         // A position that isn't finite starts at 0; one past the end is clamped to the track.
@@ -129,7 +129,7 @@ struct PlaybackSessionTests {
                                                               shuffled: true, repeatMode: .all)
         let h = PlaybackHarness(store: store)
         h.controller.restoreSession()
-        #expect(h.controller.currentTrack?.id == "mc:9")
+        #expect(h.controller.currentTrack?.id == "sc:9")
         #expect(h.controller.status == .paused)
         #expect(!h.controller.wantsToPlay)
         #expect(h.controller.elapsed == 33)
@@ -209,7 +209,7 @@ struct PlaybackSessionTests {
         let saved = store.sessions[PlaybackHarness.server]
         #expect(saved?.position == 5)
         #expect(saved?.restored()?.queue.current?.track.id == "nd:two")
-        #expect(h.controller.queueIDs == ["mc:9"])
+        #expect(h.controller.queueIDs == ["sc:9"])
         #expect(h.controller.status == .paused)
         #expect(!h.controller.wantsToPlay)
         #expect(h.controller.elapsed == 7)

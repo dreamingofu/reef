@@ -13,9 +13,13 @@ import os
 import re
 import threading
 
-# Source keys a stored track id may carry: also ones that are off right now, and every key `sources.catalog`
-# declares (an adapter may come later), never any other two letters. Kept equal to catalog.KEYS by the tests.
+# Source keys a stored track id may carry: also sources that are off right now and the retired providers, never any
+# other two letters. Kept equal to catalog.KEYS by the tests.
 KEYS = ("yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td")
+# The providers Reef no longer offers: key -> the name shown for an old id. Their ids stay in likes, playlists, history
+# and backups; nothing is ever asked of the provider.
+RETIRED = {"mc": "Monochrome", "js": "JioSaavn", "bg": "Bugs", "ml": "Melon", "gn": "Genie", "am": "Amazon Music",
+           "dz": "Deezer", "qb": "Qobuz", "td": "TIDAL"}
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TRACK_ID = re.compile(r"^(?:([a-z]{2}):)?([\w.-]{1,128})$")
 TEXT_MAX = 200
@@ -71,8 +75,8 @@ class JsonFile:
 
 
 def track_id(raw):
-    """The canonical id (bare for YouTube, "mc:…"/"nd:…" otherwise) of a well-formed track id, else None.
-    Sources that are off still count: a liked Monochrome track stays liked while Monochrome is down."""
+    """The canonical id (bare for YouTube, "sc:…"/"nd:…" otherwise) of a well-formed track id, else None.
+    Sources that are off, or retired, still count: a liked Monochrome track stays liked."""
     if not isinstance(raw, str):
         return None
     m = TRACK_ID.match(raw)

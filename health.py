@@ -4,8 +4,8 @@ in parallel, each within BUDGET seconds, and caches the answer for a minute.
 Statuses: ONLINE = it did the real thing (resolved a stream, returned search JSON, accepted the token);
 REACHABLE = the host answered but not usefully (an error status, HTML instead of JSON, a bot wall, a rejected
 token); OFFLINE = no answer (DNS, refused, timeout); DISABLED = not configured or turned off.
-A catalog source's row (kind "catalog") is about its song metadata only: its songs play through a YouTube /
-Monochrome match, so ONLINE there never means the service's own audio is available.
+A catalog source's row (kind "catalog") is about its song metadata only: its songs play through a YouTube
+match, so ONLINE there never means the service's own audio is available.
 Checks never use the failover module's session, so a health check doesn't put an instance on cooldown.
 """
 import logging
@@ -102,10 +102,6 @@ def check_ytmusic():
     return ONLINE, f"{len(out or [])} suggestions"
 
 
-def check_monochrome(base):
-    return _http(f"{base}/search/tracks?q=test&limit=1")
-
-
 def check_piped(base):
     return _http(f"{base}/search?q=test&filter=music_songs")
 
@@ -145,7 +141,7 @@ def check_listenbrainz():
     return REACHABLE, "the token isn't valid" if r.ok else f"HTTP {r.status_code}"
 
 
-CATALOG_NOTE = "metadata only; songs play through a YouTube / Monochrome match"
+CATALOG_NOTE = "metadata only; songs play through a YouTube match"
 
 
 def check_catalog(src):
@@ -174,9 +170,6 @@ def _instances(key):
 def plan():
     """[(name, kind, check | None)]; None = DISABLED with nothing to run."""
     out = [("YouTube", "youtube", check_youtube), ("YouTube Music", "ytmusic", check_ytmusic)]
-    mono = _instances("tracks_api")
-    out += [(f"Monochrome {_host(b)}", "monochrome", lambda b=b: check_monochrome(b)) for b in mono] \
-        or [("Monochrome", "monochrome", None)]
     for key, label, kind, fn in (("piped_instances", "Piped", "piped", check_piped),
                                  ("invidious_instances", "Invidious", "invidious", check_invidious)):
         bases = _instances(key)

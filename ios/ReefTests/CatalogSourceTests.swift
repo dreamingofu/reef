@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Reef
 
-/// Catalog sources (Spotify, Apple Music, Bugs, Melon, Genie): how their `/api/sources` rows decode, what "Keep" and
+/// Catalog sources (Spotify, Apple Music, and the retired Bugs, Melon and Genie an older server may list): how their `/api/sources` rows decode, what "Keep" and
 /// the "Matched audio" label say before and after the server's list, and that they search and stream by their own id.
 @MainActor
 struct CatalogSourceTests {
@@ -61,7 +61,7 @@ struct CatalogSourceTests {
     @Test func keepIsConservativeUntilTheServerSaysAndCatalogsNeverKeep() async {
         let server = ServerAddress("https://a.test")!
         let cold = SourceCatalog()
-        for (id, keeps) in [("fixAAAAAAA1", true), ("mc:1", true), ("js:abc", true), ("nd:1", false),
+        for (id, keeps) in [("fixAAAAAAA1", true), ("mc:1", false), ("js:abc", false), ("nd:1", false),
                             ("sp:4PTG3Z6ehGkBFwjybzWkR8", false), ("ap:1", false), ("bg:1", false), ("ml:1", false),
                             ("gn:1", false), ("sc:1", false), ("td:1", false)] {
             #expect(cold.canKeep(Track(id: id, title: "t", artist: "a"), on: server) == keeps, "\(id)")
@@ -103,19 +103,33 @@ struct CatalogSourceTests {
 
     @Test func catalogSongsStreamByTheirOwnIdWhileTheSourceIsOn() {
         let settings = PlaybackSettings(preferLibrary: true, personalize: false, ytMusic: true)
-        let on = StreamPolicy(enabledSources: ["yt", "nd", "sp"], settings: settings)
-        let off = StreamPolicy(enabledSources: ["yt", "nd"], settings: settings)
+        let on = StreamPolicy(enabledSources: ["yt", "sp"], settings: settings)
+        let off = StreamPolicy(enabledSources: ["yt"], settings: settings)
         let spotify = Track(id: "sp:4PTG3Z6ehGkBFwjybzWkR8", title: "t", artist: "a")
         #expect(on.streamID(for: spotify, libraryCopyFailed: false) == spotify.id)
         #expect(off.streamID(for: spotify, libraryCopyFailed: false) == nil)
+    }
+
+    @Test func onlyTheFourProvidersAreEverOfferedWhateverTheServerLists() async {
+        let server = ServerAddress("https://old.test")!
+        let rows = TrackID.sourceKeys.sorted().map {
+            #"{"key":"\#($0)","name":"N\#($0)","can_keep":true,"default":\#($0 == "mc")}"#
+        }
+        let older = await catalog(loading: "[" + rows.joined(separator: ",") + "]", on: server)
+        #expect(older.sources(on: server).value?.map(\.key).sorted() == ["ap", "sc", "sp", "yt"])
+        // Its default is a retired provider: search starts on one that is offered, never there.
+        #expect(older.defaultSource(on: server).map { TrackID.providers.contains($0.key) } == true)
+        #expect(!older.canKeep(Track(id: "mc:1", title: "t", artist: "a"), on: server))
+        #expect(ServerHealth(reef: "ok", sources: ["yt", "mc", "nd", "sp"]).providers == ["yt", "sp"])
+        #expect(TrackID.providers.union(TrackID.retiredNames.keys).union(["nd"]) == TrackID.sourceKeys)
     }
 
     @Test func theFixtureServerListsOnlyImplementedSourcesAndSearchesCatalogs() async throws {
         let server = FixtureServer()
         let api = ReefAPI(server: TestServers.fixture, transport: FixtureTransport(server: server))
         let sources = try await api.sources()
-        #expect(sources.map(\.key) == ["yt", "mc", "nd", "js", "sp", "ap", "bg", "ml", "gn"])
-        #expect(sources.filter(\.catalogOnly).map(\.key) == Self.catalogKeys)
+        #expect(sources.map(\.key) == ["yt", "sc", "sp", "ap"])
+        #expect(sources.filter(\.catalogOnly).map(\.key) == ["sp", "ap"])
         #expect(sources.filter(\.catalogOnly).allSatisfy { !$0.canKeep })
 
         let model = SearchModel()

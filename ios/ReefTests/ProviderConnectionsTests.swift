@@ -75,7 +75,7 @@ struct ProviderConnectionsTests {
     }
 
     static let sources = #"[{"key":"yt","name":"YouTube","can_keep":true,"default":true}]"#
-    static let sourcesWithTidal = #"[{"key":"yt","name":"YouTube","can_keep":true,"default":true},{"key":"td","name":"TIDAL","can_keep":false,"requires_connection":true}]"#
+    static let sourcesWithTidal = #"[{"key":"yt","name":"YouTube","can_keep":true,"default":true},{"key":"sc","name":"SoundCloud","can_keep":false},{"key":"td","name":"TIDAL","can_keep":false,"requires_connection":true}]"#
 
     private func requests(_ method: String, _ path: String, on server: ServerAddress? = nil) -> [URLRequest] {
         transport.requests.filter { request in
@@ -149,8 +149,8 @@ struct ProviderConnectionsTests {
         #expect(transport.succeed(host: "a.test", path: "/api/connections/td/complete", body: Self.answer("connected")))
         #expect(await transport.waitForRequests(1))
         #expect(transport.succeed(host: "a.test", path: "/api/sources", body: Self.sourcesWithTidal))
-        #expect(await eventually { catalog.source("td", on: a) != nil })
-        #expect(catalog.source("td", on: a)?.requiresConnection == true)
+        #expect(await eventually { catalog.source("sc", on: a) != nil })
+        #expect(catalog.source("td", on: a) == nil)  // retired: never offered, linked or not
         #expect(row(.td)?.state == .connected && model.phase(.td) == .idle && model.busyKey == nil)
         #expect(model.messages[.td] == nil && model.manualCallback.isEmpty)
         #expect(requests("GET", "/api/sources").count == 2 && transport.pendingCount == 0)
@@ -167,7 +167,7 @@ struct ProviderConnectionsTests {
         #expect(transport.requests.allSatisfy { $0.httpMethod == "GET" })
         #expect(web.opened.isEmpty && model.pending == nil)
         // The Refresh button is how a source turned on in the web settings shows up without a server change.
-        #expect(catalog.source("td", on: a) != nil)
+        #expect(catalog.source("sc", on: a) != nil)
     }
 
     @Test func aServerWithoutTheRoutesSaysSoAndRetries() async {

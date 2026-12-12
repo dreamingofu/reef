@@ -6,11 +6,10 @@ enum SettingsPresentation {
     case sheet
 }
 
-/// Settings: the server address, its status, and its service connections. The tab and the sheet are the same
-/// screen over the same settings and services.
+/// Settings: the server address and its status. The tab and the sheet are the same
+/// screen over the same settings.
 struct SettingsView: View {
     @Environment(ServerSettings.self) private var settings
-    @Environment(ProviderConnections.self) private var connections
     @Environment(SourceCatalog.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @State private var model = ConnectionModel()
@@ -44,8 +43,6 @@ struct SettingsView: View {
                     HealthStatusView(state: model.health)
                 }
                 .reefRow()
-                ProviderConnectionsSection()
-                    .reefRow()
             }
             .reefCanvas()
             .navigationTitle("Settings")
@@ -62,13 +59,7 @@ struct SettingsView: View {
                 await model.start(with: settings)
             }
             .task(id: settings.address) {
-                // Reading the services never connects; the source list says which sources are on.
-                let api = settings.api
-                await connections.load(using: api)
-                await catalog.load(using: api)
-            }
-            .onDisappear {
-                connections.settingsDidClose()
+                await catalog.load(using: settings.api)
             }
         }
     }

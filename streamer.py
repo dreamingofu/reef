@@ -174,7 +174,7 @@ class _Turn:
             return not _may_extract(self.track_id)
 
 
-_MATCH_AUDIO = ("yt", "mc")  # catalog_matching.AUDIO_KEYS: the only sources a catalog track may play from
+_MATCH_AUDIO = ("yt",)  # catalog_matching.AUDIO_KEYS: the only sources a catalog track may play from
 
 
 def _on(src):
@@ -218,7 +218,7 @@ def invalidate_source(key):
 
 def _matched(src, native, entry):
     """A catalog track's `matched` {id, source, origin, score}, checked, or None for every other source (whatever its
-    entry says). The origin must be this very track; the id a canonical yt/mc id on its own source, which is
+    entry says). The origin must be this very track; the id a canonical YouTube id on its own source, which is
     registered, on and not itself a catalog; the score absent or a finite number in [0, 1]. Nothing else of it is kept.
     The source's hooks trust only this (catalog_matching.resolved_from), so a catalog entry without a valid one
     raises instead of being cached or played: it can't say which recording it is."""
@@ -231,7 +231,7 @@ def _matched(src, native, entry):
     if not isinstance(origin, str) or origin != src.track_id(native) or store.track_id(origin) != origin:
         raise ValueError(f"{src.name}: the stream is for another song")
     if not isinstance(mid, str) or store.track_id(mid) != mid or key not in _MATCH_AUDIO or store.source_of(mid) != key:
-        raise ValueError(f"{src.name}: the stream's recording isn't a YouTube or Monochrome song")
+        raise ValueError(f"{src.name}: the stream's recording isn't a YouTube song")
     audio = sources.get(key)
     if audio is None or audio.key != key or getattr(audio, "catalog_only", False) or not _on(audio):
         raise ValueError(f"{src.name}: the matched song's source is off")
@@ -573,7 +573,7 @@ def _recording(entry):
 
 def _same_file(a, b):
     ia, ib = _ident(a), _ident(b)
-    # Sources without format ids (Monochrome, Navidrome) serve one file per track. A catalog track serves its match's
+    # Sources without format ids (Navidrome) serve one file per track. A catalog track serves its match's
     # file: another match is another recording, even when neither URL has format ids.
     return ia == ib and _recording(a) == _recording(b)
 

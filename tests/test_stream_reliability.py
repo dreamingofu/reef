@@ -616,6 +616,7 @@ def test_resume_after_drop_is_contiguous(fixed, caplog):
 @pytest.mark.parametrize("exc", [requests.exceptions.ChunkedEncodingError, requests.ConnectionError,
                                  requests.ReadTimeout])
 def test_resume_on_any_drop_without_range(fixed, exc, monkeypatch):
+    monkeypatch.setattr(sources.LIBRARY, "enabled", lambda: True)
     c = fixed(DATA, mime="audio/flac")
     c.drops = [777]
     up_exc = exc
@@ -628,7 +629,7 @@ def test_resume_on_any_drop_without_range(fixed, exc, monkeypatch):
         return up, ms
 
     monkeypatch.setattr(streamer, "_open", open_)
-    r = app.app.test_client().get("/api/stream/mc:12345")
+    r = app.app.test_client().get("/api/stream/nd:12345")
     assert r.status_code == 200 and r.data == DATA
     assert c.calls[1][1] == f"bytes=777-{len(DATA) - 1}"
 

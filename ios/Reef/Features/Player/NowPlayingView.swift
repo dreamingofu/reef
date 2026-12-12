@@ -106,7 +106,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(.secondary)
             } else if let track = playback.currentTrack,
                       let source = catalog.matchedAudioSource(track, on: settings.address) {
-                // A catalog song plays a matched YouTube / Monochrome recording, never the service's own audio.
+                // A catalog song plays a matched YouTube recording, never the service's own audio.
                 Label("\(source) · Matched audio", systemImage: "link")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

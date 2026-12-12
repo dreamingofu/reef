@@ -10,6 +10,7 @@ import app
 import config
 import health
 import settings
+import store
 import streamer
 
 
@@ -92,14 +93,12 @@ def test_http_statuses(monkeypatch):
 
 
 def test_plan_follows_settings(monkeypatch):
-    monkeypatch.setattr(config, "TRACKS_API", ["https://tracks.example"])
     names = [(n, k, fn is None) for n, k, fn in health.plan()]
-    assert ("Monochrome tracks.example", "monochrome", False) in names
     assert ("Piped", "piped", True) in names and ("Invidious", "invidious", True) in names
-    settings.update({"piped_instances": "https://p1.example, https://p2.example", "tracks_api": "https://m.example"})
+    settings.update({"piped_instances": "https://p1.example, https://p2.example"})
     names = [n for n, _, _ in health.plan()]
-    assert "Piped p1.example" in names and "Piped p2.example" in names and "Monochrome m.example" in names
-    assert "Monochrome tracks.example" not in names
+    assert "Piped p1.example" in names and "Piped p2.example" in names
+    assert not any(name in n for n in names for name in store.RETIRED.values())
 
 
 def test_disabled_services_report_disabled(monkeypatch):

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The settings playback depends on, from `GET /api/settings` (`{values: {...}, schema: [...]}`). Only these
+/// The settings playback depends on, from `GET /api/settings` (`{values: {...}, schema: [...], library?}`). Only these
 /// values are read, and each must be there as a bool (the server always sends them): an answer without them leaves
 /// the policy unknown instead of assuming defaults. Settings are the server's: the app never changes them.
 struct PlaybackSettings: Decodable, Equatable, Sendable {
@@ -10,15 +10,25 @@ struct PlaybackSettings: Decodable, Equatable, Sendable {
     let personalize: Bool
     /// YouTube Music itself (`ytmusic`); personalisation reports go nowhere without it.
     let ytMusic: Bool
+    /// The server's saved-music library; nil from an older server, which lists `nd` among its sources instead.
+    let library: Library?
 
-    init(preferLibrary: Bool, personalize: Bool, ytMusic: Bool) {
+    /// `library: {enabled}`. A server that sends it also answers a retired provider's id from the song's saved copy
+    /// only; an older one would ask that provider.
+    struct Library: Decodable, Equatable, Sendable {
+        /// Kept tracks have a Navidrome copy to stream (`nd_id`).
+        let enabled: Bool
+    }
+
+    init(preferLibrary: Bool, personalize: Bool, ytMusic: Bool, library: Library? = nil) {
         self.preferLibrary = preferLibrary
         self.personalize = personalize
         self.ytMusic = ytMusic
+        self.library = library
     }
 
     private enum CodingKeys: String, CodingKey {
-        case values
+        case values, library
     }
 
     private enum ValueKeys: String, CodingKey {
@@ -28,22 +38,23 @@ struct PlaybackSettings: Decodable, Equatable, Sendable {
     }
 
     init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-            .nestedContainer(keyedBy: ValueKeys.self, forKey: .values)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try container.nestedContainer(keyedBy: ValueKeys.self, forKey: .values)
         preferLibrary = try values.decode(Bool.self, forKey: .preferLibrary)
         personalize = try values.decode(Bool.self, forKey: .personalize)
         ytMusic = try values.decode(Bool.self, forKey: .ytMusic)
+        library = try container.decodeIfPresent(Library.self, forKey: .library)
     }
 }
 
 /// What a server allows the player to do, known once `/api/sources` and `/api/settings` both answered.
 struct StreamPolicy: Equatable, Sendable {
-    /// The sources enabled on the server (`yt`, `mc`, `nd`, `js`, …) that this app knows.
+    /// The keys the server lists (`yt`, `sc`, `sp`, `ap`; an older one also `nd` and retired providers).
     let enabledSources: Set<String>
     let settings: PlaybackSettings
 
-    /// The library source (`nd`) is enabled on the server.
-    var libraryEnabled: Bool { enabledSources.contains("nd") }
+    /// The server has its library (Navidrome) set up: its own word, or an older server's source list.
+    var libraryEnabled: Bool { settings.library?.enabled ?? enabledSources.contains("nd") }
 
     /// Kept tracks stream their Navidrome copy (`nd_id`), like the web player's `L.streamId`.
     var usesLibraryCopies: Bool { libraryEnabled && settings.preferLibrary }
@@ -53,12 +64,38 @@ struct StreamPolicy: Equatable, Sendable {
 
     /// The id to stream for `track`: its library copy when allowed and that copy hasn't failed for this
     /// selection, else the track's own canonical id while its source is enabled; nil when neither may be used.
+    ///
+    /// A retired provider's song only ever plays a saved copy: the library's, whatever `prefer_library` says, else its
+    /// own id on a server that answers that from the saved file. Never on an older server, which would still ask the
+    /// provider, and not when the server says the song isn't kept.
     func streamID(for track: Track, libraryCopyFailed: Bool) -> String? {
-        if usesLibraryCopies, !libraryCopyFailed, track.sourceKey != "nd", let copy = track.libraryID,
-           let id = TrackID.canonical("nd:" + copy) {
+        let key = track.sourceKey
+        let isRetired = TrackID.retiredNames[key] != nil
+        if libraryEnabled, settings.preferLibrary || isRetired, !libraryCopyFailed, let id = Self.copyID(of: track) {
             return id
         }
-        return enabledSources.contains(track.sourceKey) ? track.id : nil
+        if key == "nd" {
+            return libraryEnabled ? track.id : nil
+        }
+        if isRetired {
+            return settings.library != nil && track.kept != false ? track.id : nil
+        }
+        return TrackID.providers.contains(key) && enabledSources.contains(key) ? track.id : nil
+    }
+
+    /// The same before the server has said what it allows (`policy` nil): the track's own id, except that a retired
+    /// provider's song may only use its library copy, since an older server would ask the provider for its own id.
+    static func streamID(for track: Track, policy: StreamPolicy?, libraryCopyFailed: Bool) -> String? {
+        if let policy {
+            return policy.streamID(for: track, libraryCopyFailed: libraryCopyFailed)
+        }
+        guard TrackID.retiredNames[track.sourceKey] != nil else { return track.id }
+        return libraryCopyFailed ? nil : copyID(of: track)
+    }
+
+    /// The stream id of `track`'s Navidrome copy, when it has one (a library track is its own).
+    private static func copyID(of track: Track) -> String? {
+        track.sourceKey == "nd" ? nil : track.libraryID.flatMap { TrackID.canonical("nd:" + $0) }
     }
 }
 

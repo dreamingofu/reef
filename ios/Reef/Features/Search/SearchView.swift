@@ -485,7 +485,7 @@ private struct SourcePicker: View {
                     .accessibilityIdentifier("search.source.current")
                 if source.catalogOnly {
                     // A catalog source's songs aren't its own audio: say so where it is picked.
-                    Text("\(source.name) songs play as a matched recording from YouTube or Monochrome.")
+                    Text("\(source.name) songs play as a matched recording from YouTube.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)

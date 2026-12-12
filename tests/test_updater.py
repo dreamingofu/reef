@@ -283,11 +283,11 @@ def test_spawn_detaches_and_logs(monkeypatch, tmp_path):
 
 def test_settings_still_validate_the_new_keys():
     with pytest.raises(ValueError):
-        settings.update({"tracks_api": "ftp://x"})
-    settings.update({"tracks_api": " https://a.example/ , https://b.example,https://a.example "})
-    assert settings.get("tracks_api") == ["https://a.example", "https://b.example"]
-    settings.update({"tracks_api": ""})
-    assert settings.get("tracks_api") == list(config.TRACKS_API)
+        settings.update({"piped_instances": "ftp://x"})
+    settings.update({"piped_instances": " https://a.example/ , https://b.example,https://a.example "})
+    assert settings.get("piped_instances") == ["https://a.example", "https://b.example"]
+    settings.update({"piped_instances": ""})
+    assert settings.get("piped_instances") == list(config.PIPED_INSTANCES)
 
 
 # ---------- the outcome after a restart in the middle of the run ----------

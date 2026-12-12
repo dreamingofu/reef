@@ -1,72 +1,67 @@
 import XCTest
 
-/// The Search source strip with every source the app knows (`-ReefUITestFixtures -ReefUITestAllSources`): one logo
-/// button per source, the default picked and spoken, a picked source searched on its own provider, and the strip and
-/// filter chips kept inside the window (the strip scrolling sideways to the last source). Screenshots are
-/// attached for visual review of the logos and clipping.
+/// The Search source strip on a current server and on an older one that still lists all 14 sources
+/// (`-ReefUITestAllSources`): exactly the four providers, the default picked and spoken, a picked source searched on
+/// its own provider, and the strip and filter chips kept inside the window. Screenshots are attached for visual review.
 final class SourceStripUITests: XCTestCase {
-    private static let keys = ["yt", "mc", "nd", "js", "sp", "ap", "bg", "ml", "gn", "sc", "am", "dz", "qb", "td"]
-    private static let names = [
-        "yt": "YouTube", "mc": "Monochrome", "nd": "Library", "js": "JioSaavn", "sp": "Spotify", "ap": "Apple Music",
-        "bg": "Bugs", "ml": "Melon", "gn": "Genie", "sc": "SoundCloud", "am": "Amazon Music", "dz": "Deezer",
-        "qb": "Qobuz", "td": "TIDAL",
-    ]
-    private static let catalog: Set<String> = ["sp", "ap", "bg", "ml", "gn"]
+    private static let keys = ["yt", "sc", "sp", "ap"]
+    private static let names = ["yt": "YouTube", "sc": "SoundCloud", "sp": "Spotify", "ap": "Apple Music"]
+    private static let catalog: Set<String> = ["sp", "ap"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
     @MainActor
-    func testEverySourceHasANamedLogoButtonAndThePickedOneSearchesItsProvider() throws {
+    func testTheFourProvidersAreOfferedAndThePickedOneSearchesItsProvider() throws {
         XCUIDevice.shared.appearance = .light
-        let app = launch()
-        let strip = openSearch(app)
-        XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
-        attach(app, "light-strip-start")
+        for arguments in [[], ["-ReefUITestAllSources"]] {
+            let app = launch(arguments)
+            let strip = openSearch(app)
+            XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
+            attach(app, arguments.isEmpty ? "light-strip" : "light-strip-older-server")
 
-        for key in Self.keys {
-            let button = app.buttons["search.source.\(key)"].firstMatch
-            XCTAssertTrue(button.exists, "no button for \(key)")
-            XCTAssertEqual(button.label, Self.names[key])
-            let value = button.value as? String ?? ""
-            XCTAssertEqual(value.contains("Default"), key == "yt", "\(key): \(value)")
-            XCTAssertEqual(value.contains("Matched audio"), Self.catalog.contains(key), "\(key): \(value)")
-            XCTAssertEqual(button.isSelected, key == "yt", key)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44, key)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44, key)
+            let offered = strip.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.source.'"))
+            XCTAssertEqual(offered.allElementsBoundByIndex.map(\.identifier), Self.keys.map { "search.source.\($0)" })
+            for key in Self.keys {
+                let button = app.buttons["search.source.\(key)"].firstMatch
+                XCTAssertEqual(button.label, Self.names[key])
+                let value = button.value as? String ?? ""
+                XCTAssertEqual(value.contains("Default"), key == "yt", "\(key): \(value)")
+                XCTAssertEqual(value.contains("Matched audio"), Self.catalog.contains(key), "\(key): \(value)")
+                XCTAssertEqual(button.isSelected, key == "yt", key)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44, key)
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44, key)
+            }
+            XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: YouTube, Default")
+            XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
+            assertInsideWindow(strip, app)
+            assertInsideWindow(app.descendants(matching: .any)["search.filters"].firstMatch, app)
+
+            let soundCloud = reveal("sc", in: strip, app)
+            soundCloud.tap()
+            XCTAssertTrue(app.buttons["track.sc:fixSC001"].firstMatch.waitForExistence(timeout: 10))
+            waitUntil { soundCloud.isSelected }
+            XCTAssertFalse(app.buttons["search.source.yt"].firstMatch.isSelected)
+            XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: SoundCloud")
+            XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
+
+            // A catalog source keeps its matched-audio note.
+            reveal("ap", in: strip, app).tap()
+            XCTAssertTrue(app.buttons["track.ap:1440857781"].firstMatch.waitForExistence(timeout: 10))
+            let note = app.descendants(matching: .any)["search.source.matched"].firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 5))
+            XCTAssertEqual(note.label, "Apple Music songs play as a matched recording from YouTube.")
+            attach(app, arguments.isEmpty ? "light-apple-music" : "light-apple-music-older-server")
         }
-        XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: YouTube, Default")
-        XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
-        assertInsideWindow(strip, app)
-        assertInsideWindow(app.descendants(matching: .any)["search.filters"].firstMatch, app)
-
-        // The last source, reached by scrolling the strip, searches TIDAL.
-        let tidal = reveal("td", in: strip, app)
-        attach(app, "light-strip-end")
-        tidal.tap()
-        XCTAssertTrue(app.buttons["track.td:77640617"].firstMatch.waitForExistence(timeout: 10))
-        waitUntil { tidal.isSelected }
-        XCTAssertFalse(app.buttons["search.source.yt"].firstMatch.isSelected)
-        XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: TIDAL")
-        XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
-
-        // A catalog source keeps its matched-audio note.
-        let melon = reveal("ml", in: strip, app)
-        melon.tap()
-        XCTAssertTrue(app.buttons["track.ml:36101234"].firstMatch.waitForExistence(timeout: 10))
-        let note = app.descendants(matching: .any)["search.source.matched"].firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 5))
-        XCTAssertEqual(note.label, "Melon songs play as a matched recording from YouTube or Monochrome.")
-        attach(app, "light-melon")
     }
 
     // MARK: - Helpers
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ReefUITestFixtures", "-ReefUITestAllSources"]
+        app.launchArguments = ["-ReefUITestFixtures"] + arguments
         app.launch()
         return app
     }

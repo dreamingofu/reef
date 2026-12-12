@@ -6,6 +6,56 @@ async correctness, batch 7 = tiny-art cache byte budget). The required audit / r
 later pushed and installed on the Android phone with the owner's authorization. Open: an unreproduced owner report
 (Home → Library stops playback), see CURRENT.
 
+## CURRENT: four music providers only (Music/Playtest, 2026-12-12)
+
+- **Request** (owner): "remove all sources except youtube, spotify, soundcloud, and apple music". Baseline
+  `dreamingofu/Music/Playtest`, `d2b8328`. Backend deployment and iPhone install pending.
+- **Providers**: `sources.ALL` / `settings.PROVIDERS` = `yt`, `sc`, `sp`, `ap`. `/api/sources`, search, lyrics search,
+  the default source, the health rows and both clients' pickers come from that list. Monochrome, JioSaavn, Bugs, Melon,
+  Genie, Amazon Music, Deezer, Qobuz and TIDAL (`store.RETIRED`) are never imported at runtime, whatever `reef.env` or
+  `settings.json` says. `/api/connections` is not registered (404). Piped / Invidious stay as YouTube fallbacks.
+- **Defaults kept**: YouTube is always on; SoundCloud, Spotify and Apple Music keep their own switches
+  (`soundcloud`, `spotify_web`, `apple_music`; off unless the owner turned them on). Nothing is switched on for them.
+- **Stored data**: untouched. Retired keys in `settings.json` / `reef.env` are ignored and left in the file; connection
+  files stay on disk; a restore counts retired settings as skipped. A default source naming a retired provider or the
+  library falls back to `REEF_DEFAULT_SOURCE` when that is a provider, else YouTube.
+- **Matching**: Spotify / Apple Music songs and `/api/replace` use YouTube only. The Monochrome FLAC upgrade on keep
+  (`keep_lossless`, `REEF_KEEP_LOSSLESS`) is gone. A stored match or manual fix that names an unsaved retired song stays
+  in `matches.json` but is not used (`matching.current`).
+- **Library**: Navidrome is storage (`sources.LIBRARY`), not a source. `sources.get` finds it for `nd:` audio, art and
+  lyrics; `sources.provider` (search, keep) never does. New contract: `GET` / `PATCH /api/settings` answer
+  `library: {enabled}`. Its presence also means the server answers a retired id from the saved copy only.
+- **Old songs**: retired ids stay valid in likes, playlists, history, backups, lyrics and deletion.
+  `/api/stream/<retired id>` serves the kept file (`downloader.open_kept`: a regular audio file under the download
+  folder, no links), else its Navidrome copy (found by name when `nd_id` was never recorded), else 404 `GONE`. Their art
+  is the Navidrome cover or 404. The web player replaces an unsaved one with YouTube's recording; the iPhone app says it
+  can't play.
+- **iPhone app against an older server** (no `library` in its settings): the library is on when its source list has
+  `nd`; only the four providers are offered; a retired song plays its Navidrome copy or nothing, never its own id, which
+  that server would send to the provider.
+- **Update order**: install this iPhone build before (or with) the server. An iPhone app older than this reads `nd` from
+  `/api/sources`, so on this server it stops using library copies: kept YouTube songs stream from YouTube, and kept
+  retired songs and library songs (`nd:`) don't play until the app is updated.
+- **Left in place, unused**: `connection_api.py`, `sources/{amazon,deezer,qobuz,tidal,tidal_direct,jiosaavn,*_catalog
+  (Korean),gateway_audio,signed_session,provider_connections}.py`, `tools/configure_tidal.py`, the streamer's
+  signed-source handling (`sources.SIGNED` is empty) and the app's `ProviderConnections*` screens, with their isolated
+  tests (`tests/legacy.py` puts the registry back per test). Removed: `sources/monochrome.py`, the web Services block,
+  the iPhone Services section and its playback connection check, and the tests of exactly those.
+- **Superseded below**: every mention of a retired provider in the dated entries describes what shipped then.
+- **Checks** (scratch venv, Python 3.14): `python -m pytest -q` 3183 passed, 88 skipped, 4 live tests deselected;
+  `node --test tests/js/` 228 passed; `node --check static/app.js`, `ruff check .`, `git diff --check` clean. On
+  `d2b8328`, 15 of the 17 tests first written in `tests/test_retired_sources.py` fail. Headless WebKit with old flags
+  on: exactly four chips, and no service rows in the Sources sheet. The root checked HTTP and browser playback itself.
+- **iPhone app**: app and both test targets compile (`agent-workflow xcode build-for-testing`, generic simulator). One
+  simulator run (iPhone 17e `74211886`, iOS 26.5) ran all 408 `ReefTests`: 405 passed, 3 failed on fixtures that still
+  used retired ids (`QueueTests`, `ProviderConnectionsTests`); those fixtures are fixed but **not re-run**. UI cases
+  passed: `CatalogSourceUITests` (2), `DownloadsHistoryUITests/testADeleteThatFailsSaysWhyAndKeepsTheCopy`.
+- **Still to run on a simulator** (stopped: one simulator at a time): all `ReefTests`; `SourceStripUITests`;
+  `MornyeLayoutUITests` `testTheSettingsTabIsTheSameSettingsWithoutADoneButton`,
+  `testLibraryChipsFilterAndLayoutShowTheRealLists`; `PlaybackSmokeUITests` `testSettingsChecksTheFixtureServer`,
+  `testSearchSourcesAndKeep`; `DownloadsHistoryUITests/testDownloadASongFromItsRowThenDeleteItsCopyOnAndroid`. No
+  physical device was used.
+
 ## CURRENT: SponsorBlock removed (Music/Playtest, 2026-12-12)
 
 - **Baseline**: branch `dreamingofu/Music/Playtest`, `b370dbe`. Live deployment pending.

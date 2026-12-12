@@ -10,7 +10,7 @@ const yt = { id: "dQw4w9WgXcQ" };
 
 test("streamId: the Navidrome copy only when the library is on, preferred, not failed and its id is sane", () => {
   assert.equal(L.streamId(yt, { ndId: "abc123", ndOn: true }), "nd:abc123");
-  assert.equal(L.streamId({ id: "mc:123" }, { ndId: "q1", ndOn: true }), "nd:q1"); // a kept Monochrome track too
+  assert.equal(L.streamId({ id: "mc:123" }, { ndId: "q1", ndOn: true }), "nd:q1"); // an old kept Monochrome track too
   assert.equal(L.streamId(yt, { ndId: "abc123", ndOn: false }), yt.id);
   assert.equal(L.streamId(yt, { ndId: "abc123", ndOn: true, prefer: false }), yt.id);
   assert.equal(L.streamId(yt, { ndId: "abc123", ndOn: true, failed: true }), yt.id); // fallback after the copy failed
@@ -123,7 +123,23 @@ test("routeLabel: a catalog source says its audio is matched, or the library cop
   assert.equal(L.routeLabel({ name: "Spotify", catalog: true }), "Spotify · Matched audio");
   assert.equal(L.routeLabel({ name: "Spotify", catalog: true, codec: "AAC" }), "Spotify · Matched audio");
   assert.equal(L.routeLabel({ name: "Spotify", catalog: true, library: true }), "Spotify · Library");
-  assert.equal(L.routeLabel({ name: "Monochrome", codec: "FLAC" }), "Monochrome · FLAC");
+  assert.equal(L.routeLabel({ name: "SoundCloud", codec: "AAC" }), "SoundCloud · AAC");
   assert.equal(L.routeLabel({ name: "YouTube", codec: "AAC", library: true }), "YouTube · AAC"); // direct routes unchanged
   assert.equal(L.routeLabel({ name: "Library" }), "Library");
+});
+
+test("providers: only YouTube, SoundCloud, Spotify and Apple Music, whatever an older server lists", () => {
+  const old = ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"].map((key) => ({ key }));
+  assert.deepEqual(L.providers(old).map((x) => x.key), ["yt", "sc", "sp", "ap"]);
+  for (const junk of [null, undefined, {}, [null, 5, { key: "zz" }]]) assert.deepEqual(L.providers(junk), []);
+});
+
+test("libraryOn: the server's own word; an older server's source list only when it sends none", () => {
+  const listed = [{ key: "yt" }, { key: "nd" }];
+  assert.equal(L.libraryOn({ enabled: true }, [{ key: "yt" }]), true);
+  assert.equal(L.libraryOn({ enabled: false }, listed), false);
+  assert.equal(L.libraryOn({}, listed), false);
+  assert.equal(L.libraryOn(null, listed), true);
+  assert.equal(L.libraryOn(undefined, [{ key: "yt" }]), false);
+  assert.equal(L.libraryOn(null, null), false);
 });

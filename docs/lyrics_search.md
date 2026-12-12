@@ -13,7 +13,7 @@ GET /api/search/lyrics?q=PHRASE&source=KEY
 | parameter | rule |
 |-----------|------|
 | `q`       | at least 3 words after normalising (below), at most 200 characters after trimming |
-| `source`  | optional; an **enabled** source key as listed by `GET /api/sources` (`yt`, `mc`, `sp`, …). Missing or empty: the default source (`sources.default_key()`, the `default_source` setting / `REEF_DEFAULT_SOURCE`), exactly as `/api/search` resolves a missing `src`. The ordinary route's `src` is not read here |
+| `source`  | optional; an **enabled** source key as listed by `GET /api/sources` (`yt`, `sc`, `sp`, `ap`). Missing or empty: the default source (`sources.default_key()`, the `default_source` setting / `REEF_DEFAULT_SOURCE`), exactly as `/api/search` resolves a missing `src`. The ordinary route's `src` is not read here |
 
 ## Answers
 

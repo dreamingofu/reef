@@ -116,16 +116,13 @@ enum Fixtures {
     static var sources: [[String: Any]] {
         [
             ["key": "yt", "name": "YouTube", "can_keep": true, "codec_label": "AAC", "default": true],
-            ["key": "mc", "name": "Monochrome", "can_keep": true, "codec_label": "FLAC", "default": false],
-            ["key": "nd", "name": "Library", "can_keep": false, "codec_label": "Original", "default": false],
-            ["key": "js", "name": "JioSaavn", "can_keep": true, "codec_label": "AAC", "default": false],
-            catalogSource("sp", "Spotify"), catalogSource("ap", "Apple Music"), catalogSource("bg", "Bugs"),
-            catalogSource("ml", "Melon"), catalogSource("gn", "Genie"),
+            ["key": "sc", "name": "SoundCloud", "can_keep": false, "codec_label": "AAC", "default": false],
+            catalogSource("sp", "Spotify"), catalogSource("ap", "Apple Music"),
         ] + allSourcesRows
     }
 
     /// A catalog source's row, as `sources/*_catalog.py` describe it.
-    private static func catalogSource(_ key: String, _ name: String) -> [String: Any] {
+    static func catalogSource(_ key: String, _ name: String) -> [String: Any] {
         ["key": key, "name": name, "can_keep": false, "codec_label": "", "catalog_only": true, "playback": "matched",
          "default": false]
     }

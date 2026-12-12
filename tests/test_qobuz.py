@@ -172,8 +172,8 @@ def make(host=None, cdn=None, **kw):
 # ---------- registration, import, off ----------
 
 def test_not_registered_off_by_default_and_nothing_on_import():
-    assert settings.SCHEMA[qb.FLAG]["type"] == "bool" and settings.get(qb.FLAG) is False  # off unless switched on
-    assert "qb" not in sources.SOURCES and [s for s in sources.ALL if s.key == "qb"] == [qb.SOURCE]
+    assert qb.FLAG not in settings.SCHEMA  # retired: no setting turns it on
+    assert "qb" not in sources.SOURCES and "qb" not in [s.key for s in sources.ALL]
     assert qb.SOURCE._host is None and qb.SOURCE._cdn is None  # no host, session or request on import
     assert not qb.SOURCE.enabled()
     d = qb.SOURCE.describe()

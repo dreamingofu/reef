@@ -80,11 +80,11 @@ final class PlaybackSmokeUITests: XCTestCase {
         app.buttons["Download to Android"].tap()
 
         // Another source.
-        app.buttons["search.source.mc"].firstMatch.tap()
-        let lossless = app.buttons["track.mc:42"].firstMatch
-        XCTAssertTrue(lossless.waitForExistence(timeout: 10))
-        lossless.tap()
-        assertMiniPlayer(app, title: "Fixture Lossless", status: "Playing", playPause: "Pause")
+        app.buttons["search.source.sc"].firstMatch.tap()
+        let soundCloud = app.buttons["track.sc:fixSC001"].firstMatch
+        XCTAssertTrue(soundCloud.waitForExistence(timeout: 10))
+        soundCloud.tap()
+        assertMiniPlayer(app, title: "Fixture SoundCloud Song", status: "Playing", playPause: "Pause")
 
         app.tabBars.buttons["Library"].tap()
         let keep = app.descendants(matching: .any)["keep.fixAAAAAAA2"].firstMatch
@@ -94,7 +94,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         waitForExpectations(timeout: 15)
         app.buttons["library.kept"].tap()
         XCTAssertTrue(app.buttons["track.fixAAAAAAA2"].firstMatch.waitForExistence(timeout: 10))
-        assertMiniPlayer(app, title: "Fixture Lossless", status: "Playing", playPause: "Pause")
+        assertMiniPlayer(app, title: "Fixture SoundCloud Song", status: "Playing", playPause: "Pause")
     }
 
     @MainActor
@@ -210,7 +210,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         let sources = app.descendants(matching: .any)["server.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 10), app.debugDescription)
         let text = sources.label + " " + String(describing: sources.value ?? "")
-        XCTAssertTrue(text.contains("yt, mc, nd"), text)
+        XCTAssertTrue(text.contains("yt, sc, sp, ap"), text)
     }
 
     // MARK: - Player: queue, modes, lyrics, placeholders, restoring

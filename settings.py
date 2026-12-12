@@ -16,14 +16,17 @@ import store
 
 _file = store.JsonFile(lambda: config.SETTINGS_FILE, dict)
 
+PROVIDERS = ("yt", "sc", "sp", "ap")  # the only music providers, in chip order (sources.ALL)
+
 # key -> spec. `default` is a function so it reads config at call time (env value; tests patch config).
 SCHEMA = {
-    # Implemented sources only; one that is off (or not registered) falls back to YouTube (sources.default_key).
-    "default_source": {"type": "choice", "choices": ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn",
-                                                              "am", "dz", "qb", "td"],
-                       "default": lambda: config.DEFAULT_SOURCE, "label": "Default search source",
-                       "help": "Where search looks first: YouTube, Monochrome, your library or another source that "
-                               "is on (YouTube when it is off)."},
+    # One that is off falls back to YouTube (sources.default_key); a stored or reef.env value naming a retired
+    # provider, or the library, counts as unset.
+    "default_source": {"type": "choice", "choices": list(PROVIDERS),
+                       "default": lambda: config.DEFAULT_SOURCE if config.DEFAULT_SOURCE in PROVIDERS else "yt",
+                       "label": "Default search source",
+                       "help": "Where search looks first: YouTube, SoundCloud, Spotify or Apple Music (YouTube when "
+                               "that one is off)."},
     "ytmusic": {"type": "bool", "default": lambda: config.YTMUSIC, "label": "YouTube Music",
                 "help": "Search, suggestions, radio and browse through YouTube Music. Off = plain YouTube search."},
     "prefer_library": {"type": "bool", "default": lambda: True, "label": "Play kept songs from your library",
@@ -34,10 +37,6 @@ SCHEMA = {
                    "help": "Measure kept songs and write ReplayGain tags so they play at an even volume."},
     "lrc_sidecar": {"type": "bool", "default": lambda: config.LRC_SIDECAR, "label": "Lyrics .lrc files",
                     "help": "Also save synced lyrics as a .lrc file next to each kept song."},
-    "keep_lossless": {"type": "bool", "default": lambda: config.KEEP_LOSSLESS, "label": "Keep lossless when possible",
-                      "help": "Before keeping a YouTube song, look for the same recording on Monochrome and keep it "
-                              "as FLAC; otherwise keep from YouTube as usual. Monochrome is a third-party Tidal "
-                              "proxy: legally grey and only as reliable as it is."},
     "replace_dead_tracks": {"type": "bool", "default": lambda: True, "label": "Replace removed songs",
                             "help": "When a song in the queue was removed or is blocked, play the same song from "
                                     "another upload instead of skipping it (only the queue changes)."},
@@ -68,49 +67,21 @@ SCHEMA = {
                          "help": "Send every counted listen to ListenBrainz (needs the token above)."},
     "skipped_version": {"type": "text", "pattern": r"[0-9a-f]{7,40}", "default": lambda: "",
                         "label": "Skipped Reef update", "help": "The Reef commit \"Skip this version\" hid."},
-    # Effective at once for Monochrome and an already-enabled Piped/Invidious; turning a source on or off
-    # (an empty env list and a list set here, or the reverse) takes a restart, since sources register at start.
-    # Sources register at start, so this takes a restart like the instance lists below.
-    "jiosaavn": {"type": "bool", "default": lambda: config.JIOSAAVN, "label": "JioSaavn",
-                 "help": "Search JioSaavn and play its own AAC streams (up to 320 kbps). Takes a restart. Update "
-                         "the iPhone app first: older versions don't know this source."},
+    # Providers register at start, so turning one on or off takes a restart. Settings of retired providers may still be
+    # in settings.json or reef.env: unknown keys there are kept and ignored.
     "soundcloud": {"type": "bool", "default": lambda: config.SOUNDCLOUD, "label": "SoundCloud",
                    "help": "Search SoundCloud and play its own full-length streams (AAC over HLS, or MP3 files); "
                            "previews and DRM-only songs don't play, and its songs can't be kept. Takes a restart. "
                            "Update the iPhone app first: older versions don't know this source."},
-    # Catalog sources: metadata only, each song plays through a matched YouTube / Monochrome recording. They register
-    # at start, so turning one on or off takes a restart.
+    # Catalog sources: metadata only, each song plays through a matched YouTube recording.
     "spotify_web": {"type": "bool", "default": lambda: config.SPOTIFY_WEB, "label": "Spotify",
-                    "help": "Search Spotify and play each song as a matched YouTube or Monochrome recording, never "
+                    "help": "Search Spotify and play each song as a matched YouTube recording, never "
                             "its own audio. Takes a restart. Update the iPhone app first."},
     "apple_music": {"type": "bool", "default": lambda: config.APPLE_MUSIC, "label": "Apple Music",
-                    "help": "Search Apple Music and play each song as a matched YouTube or Monochrome recording, never "
+                    "help": "Search Apple Music and play each song as a matched YouTube recording, never "
                             "its own audio. Takes a restart. Update the iPhone app first."},
-    "bugs_music": {"type": "bool", "default": lambda: config.BUGS_MUSIC, "label": "Bugs",
-                   "help": "Search Bugs and play each song as a matched YouTube or Monochrome recording, never "
-                           "its own audio. Takes a restart. Update the iPhone app first."},
-    "melon_music": {"type": "bool", "default": lambda: config.MELON_MUSIC, "label": "Melon",
-                    "help": "Search Melon and play each song as a matched YouTube or Monochrome recording, never "
-                            "its own audio. Takes a restart. Update the iPhone app first."},
-    "genie_music": {"type": "bool", "default": lambda: config.GENIE_MUSIC, "label": "Genie",
-                    "help": "Search Genie and play each song as a matched YouTube or Monochrome recording, never "
-                            "its own audio. Takes a restart. Update the iPhone app first."},
-    # Signed-session sources: the service's own FLAC through its signed gateway, once connected in the iPhone app.
-    # They register at start, so turning one on or off takes a restart.
-    "amazon_music": {"type": "bool", "default": lambda: config.AMAZON_MUSIC, "label": "Amazon Music",
-                     "help": "Search Amazon Music and play its own FLAC once you connect it in the iPhone app's "
-                             "Settings; its songs can't be kept. Takes a restart. Update the iPhone app first."},
-    "deezer": {"type": "bool", "default": lambda: config.DEEZER, "label": "Deezer",
-               "help": "Search Deezer and play its own FLAC once you connect it in the iPhone app's Settings; its "
-                       "songs can't be kept. Takes a restart. Update the iPhone app first."},
-    "qobuz_web": {"type": "bool", "default": lambda: config.QOBUZ_WEB, "label": "Qobuz",
-                  "help": "Search Qobuz and play its own FLAC once you connect it in the iPhone app's Settings; its "
-                          "songs can't be kept. Takes a restart. Update the iPhone app first."},
-    "tidal_web": {"type": "bool", "default": lambda: config.TIDAL_WEB, "label": "Tidal",
-                  "help": "Search Tidal and play its own FLAC once you connect it in the iPhone app's Settings; its "
-                          "songs can't be kept. Takes a restart. Update the iPhone app first."},
-    "tracks_api": {"type": "urls", "default": lambda: list(config.TRACKS_API), "label": "Monochrome instances",
-                   "help": "Comma-separated API URLs; blank = the reef.env list."},
+    # YouTube fallbacks, effective at once when already on; an empty env list and a list set here (or the reverse) take a
+    # restart.
     "piped_instances": {"type": "urls", "default": lambda: list(config.PIPED_INSTANCES), "label": "Piped instances",
                         "help": "Comma-separated API URLs, YouTube fallbacks; blank = the reef.env list."},
     "invidious_instances": {"type": "urls", "default": lambda: list(config.INVIDIOUS_INSTANCES),

@@ -1,9 +1,19 @@
 /// Reef's track id grammar, as `store.track_id` and `playlists.PLACEHOLDER_ID` define it on the server.
 enum TrackID {
-    /// Source keys a stored track id may carry, `store.KEYS`: also sources that are switched off right now, and every
-    /// key the server's source catalog declares (an adapter may come later), never any other two letters.
+    /// Source keys a stored track id may carry, `store.KEYS`: also sources that are switched off right now and the
+    /// providers Reef retired, never any other two letters.
     static let sourceKeys: Set<String> = [
         "yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td",
+    ]
+
+    /// The only music providers, whatever else an older server still lists: what is searched, picked and streamed.
+    static let providers: Set<String> = ["yt", "sc", "sp", "ap"]
+
+    /// Providers Reef no longer has (`store.RETIRED`). Their ids stay in likes, playlists and the library; such a song
+    /// plays only from its saved copy.
+    static let retiredNames: [String: String] = [
+        "mc": "Monochrome", "js": "JioSaavn", "bg": "Bugs", "ml": "Melon", "gn": "Genie", "am": "Amazon Music",
+        "dz": "Deezer", "qb": "Qobuz", "td": "TIDAL",
     ]
 
     /// The canonical form of a well-formed playable id (bare for YouTube, `mc:…` / `js:…` etc. otherwise), else nil.

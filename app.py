@@ -19,14 +19,14 @@ import requests
 import yt_dlp
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file
 from mutagen import File as MutagenFile
-from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
+from werkzeug.exceptions import BadRequest, RequestedRangeNotSatisfiable, RequestEntityTooLarge
+from werkzeug.wsgi import wrap_file
 
 import aliases
 import backup
 import blocklist
 import charts
 import config
-import connection_api
 import downloader
 import errors
 import health as source_health
@@ -96,11 +96,8 @@ def _invalidate_provider(key):
     streamer.invalidate_source(key)
 
 
-# Signed-session connections (docs/sources/connections.md). The app-wide guards below (password, cross-site) run
-# before its views; it answers no-store and typed errors itself.
-app.register_blueprint(connection_api.create_blueprint(invalidate=_invalidate_provider))
-
-# Spotify artwork by name (docs/sources/spotify_artwork.md): metadata and URLs only, behind the same guards.
+# Spotify artwork by name (docs/sources/spotify_artwork.md): metadata and URLs only, behind the app-wide guards below
+# (password, cross-site).
 app.register_blueprint(spotify_artwork_api.create_blueprint())
 
 
@@ -122,7 +119,7 @@ def _prefetch_listed(ids):
 
 
 def _track(track_id):
-    """(source, canonical id, native id) for a valid track id of an enabled source, else None."""
+    """(source, canonical id, native id) for a valid track id of a provider that is on or of the library, else None."""
     if not isinstance(track_id, str) or not TRACK_ID.match(track_id):
         return None
     key, native = sources.parse(track_id)
@@ -130,6 +127,16 @@ def _track(track_id):
     if src is None or (key == "yt" and not VIDEO_ID.match(native)):
         return None
     return src, sources.track_id(key, native), native
+
+
+def _retired(track_id):
+    """(None, canonical id, native id), like `_track`, for an id a retired provider issued, else None: an old like,
+    playlist or kept song. There is no source to ask: what Reef itself has (the saved file, its Navidrome copy and
+    cover, lyrics) is all there is."""
+    tid = store.track_id(track_id)
+    if not tid or store.source_of(tid) not in store.RETIRED:
+        return None
+    return None, tid, tid[3:]
 
 
 def trusted(addr):
@@ -290,13 +297,11 @@ def _config_summary():
         "open": config.OPEN, "password_set": bool(config.PASSWORD),
         "download_dir": str(config.DOWNLOAD_DIR), "default_source": settings.get("default_source"),
         "yt_client": config.YT_CLIENT, "ytmusic": settings.get("ytmusic"),
-        "tracks_api": [_safe_url(u) for u in settings.get("tracks_api")],
         "piped": [_safe_url(u) for u in settings.get("piped_instances")],
         "invidious": [_safe_url(u) for u in settings.get("invidious_instances")],
         "navidrome": {"url": _safe_url(config.NAVIDROME_URL), "configured": navidrome.configured()},
         "replaygain": settings.get("replaygain"),
         "lrc_sidecar": settings.get("lrc_sidecar"), "prefer_library": settings.get("prefer_library"),
-        "keep_lossless": settings.get("keep_lossless"),
         "replace_dead_tracks": settings.get("replace_dead_tracks"),
         "yt_personalize": settings.get("yt_personalize"), "charts_country": settings.get("charts_country"),
         "settings_overridden": sorted(r["key"] for r in settings.schema() if r["overridden"]),
@@ -412,7 +417,7 @@ def api_search():
         if kind not in ytmusic.SEARCH_KINDS:
             return jsonify({"error": "unknown filter"}), 400
         return _search_kind(q, kind) if q else jsonify([])
-    src = sources.get(request.args.get("src") or sources.default_key())
+    src = sources.provider(request.args.get("src") or sources.default_key())
     if src is None:
         return jsonify({"error": "unknown source"}), 400
     if not q:
@@ -475,7 +480,7 @@ def api_suggest():
 
 
 def _kept_ids():
-    """{track id: Navidrome id or None} for every kept track, not just the newest. A lossless upgrade (P1.7) is
+    """{track id: Navidrome id or None} for every kept track, not just the newest. An old lossless upgrade (P1.7) is
     kept under its Monochrome id; the YouTube id the user kept counts too, so it shows as kept (and plays from
     the library) wherever that YouTube track appears."""
     kept = history.nd_ids()
@@ -687,7 +692,7 @@ def api_match():
     if key is not None and not matching.valid_key(key):
         return jsonify({"error": f"key must be 1-{matching.KEY_MAX} printable characters without /"}), 400
     key = key or matching.key_for(query["title"], query["artist"])
-    hit = matching.cached(key)
+    hit = matching.current(key)
     if hit and hit.get("track"):
         return _match_body(hit["track"], hit.get("score"), key, bool(hit.get("manual")), True)
     if not ytmusic.enabled():
@@ -700,23 +705,23 @@ def api_match():
         return jsonify({"error": "No match found", "key": key}), 404
     track, score = found
     entry = matching.remember(key, track, score)
-    if entry and entry.get("manual"):  # someone pasted a fix while we searched: theirs wins
+    if entry and entry.get("manual") and matching.usable(entry["id"]):  # a fix pasted meanwhile wins
         return _match_body(entry["track"], entry.get("score"), key, True, True)
     return _match_body(track, score, key, False, False)
 
 
 @app.put("/api/match/<key>")
 def api_match_fix(key):
-    """"Wrong song? Paste link": {id} (a YouTube / YT Music link or video id, or an mc:/nd: id) becomes what
-    `key` resolves to, for good: the automatic matcher never overwrites it. A key that names a track ("sp:<id>",
-    a catalog song's own fix) must be that track's canonical id."""
+    """"Wrong song? Paste link": {id} (a YouTube / YT Music link or video id, or a library id) becomes what
+    `key` resolves to, for good: the automatic matcher never overwrites it. A retired provider's id only while
+    kept. A key that names a track ("sp:<id>", a catalog song's own fix) must be that track's canonical id."""
     if not matching.valid_key(key) or (key[2:3] == ":" and key[:2] in store.KEYS and store.track_id(key) != key):
         abort(404)
     body = _json_object()
     raw = body.get("id") if isinstance(body, dict) else None
     parsed = parse_link(raw)
     tid = parsed[1] if parsed and parsed[0] == "track" else store.track_id(raw.strip()) if isinstance(raw, str) else None
-    if not tid:
+    if not tid or not matching.usable(tid):
         return jsonify({"error": "Paste a YouTube or YouTube Music song link"}), 400
     track = None
     if sources.parse(tid)[0] == "yt":
@@ -749,7 +754,7 @@ def api_match_candidates():
     if key is not None and not matching.valid_key(key):
         return jsonify({"error": f"key must be 1-{matching.KEY_MAX} printable characters without /"}), 400
     key = key or matching.key_for(query["title"], query["artist"])
-    hit = matching.cached(key)
+    hit = matching.current(key)
     pinned = _mark_kept([dict(hit["track"])])[0] if hit and hit.get("manual") and hit.get("track") else None
     out = {"key": key, "pinned": pinned, "candidates": []}
     q = _hint(body.get("q")) or matching.search_text(query)
@@ -773,9 +778,9 @@ def api_match_candidates():
 @app.post("/api/replace")
 def api_replace():
     """{track, exclude?: [ids], key?} for a track that can't play (GONE / REGION / MEMBERS_OR_PAID) -> the same song
-    from another upload: {track, score, source, replaced}. YouTube Music songs first, then Monochrome (when on and
-    YouTube had nothing near-certain). Never the dead id or one in `exclude` (replacements already tried), and never
-    another artist's song of the same title (matching.best same_artist)."""
+    from another upload: {track, score, source, replaced}, found on YouTube Music. Never the dead id or one
+    in `exclude` (replacements already tried), and never another artist's song of the same title (matching.best
+    same_artist)."""
     body = request.get_json(silent=True)
     dead = store.clean_track(body.get("track")) if isinstance(body, dict) else None
     if not dead or not dead["title"]:
@@ -785,35 +790,22 @@ def api_replace():
     extra = body.get("exclude") if isinstance(body.get("exclude"), list) else []
     exclude = {dead["id"], *filter(None, (store.track_id(x) for x in extra[:EXCLUDE_MAX]))}
     query = matching.query_of(dead)
-    best, failures, tried, t0 = None, [], 0, time.monotonic()
-    if ytmusic.enabled():
-        tried += 1
-        try:
-            found = _find_song(query, REPLACE_ACCEPT, REPLACE_STOP, exclude, same_artist=True)
-            best = (*found, "yt") if found else None
-        except Exception as e:
-            failures.append(f"YouTube Music: {errors.message(e, 160)}")
-    mc = sources.get("mc")
-    if mc is not None and (best is None or best[1] < REPLACE_STOP):
-        tried += 1
-        try:
-            found = matching.best(query, mc.search(matching.search_text(query), MATCH_LIMIT), REPLACE_ACCEPT,
-                                  REPLACE_STOP, exclude, same_artist=True)
-            if found and (best is None or found[1] > best[1]):
-                best = (*found, "mc")
-        except Exception as e:
-            failures.append(f"Monochrome: {errors.message(e, 160)}")
-    logger.info(f"replace id={dead['id']} found={best[0]['id'] if best else None} score={best[1] if best else None} "
-                f"source={best[2] if best else None} ms={int((time.monotonic() - t0) * 1000)}")
-    if not best:
-        if failures and len(failures) == tried:  # nothing could be asked: not a "no such song"
-            return jsonify({"error": "; ".join(failures)}), 502
+    if not ytmusic.enabled():
         return jsonify({"error": "No replacement found"}), 404
-    track, score, source = best
+    t0 = time.monotonic()
+    try:
+        found = _find_song(query, REPLACE_ACCEPT, REPLACE_STOP, exclude, same_artist=True)
+    except Exception as e:  # nothing could be asked: not a "no such song"
+        return jsonify({"error": f"YouTube Music: {errors.message(e, 160)}"}), 502
+    logger.info(f"replace id={dead['id']} found={found[0]['id'] if found else None} "
+                f"score={found[1] if found else None} ms={int((time.monotonic() - t0) * 1000)}")
+    if not found:
+        return jsonify({"error": "No replacement found"}), 404
+    track, score = found
     key = body.get("key")
     if matching.valid_key(key):
         matching.remember(key, track, score)  # an import row that pointed at the dead id; a manual fix stays
-    return jsonify({"track": _mark_kept([dict(track)])[0], "score": score, "source": source, "replaced": dead["id"]})
+    return jsonify({"track": _mark_kept([dict(track)])[0], "score": score, "source": "yt", "replaced": dead["id"]})
 
 
 # ---------- YouTube Music browse: moods, album / artist / playlist pages ----------
@@ -990,20 +982,62 @@ def api_prefetch():
     return jsonify({"queued": streamer.prefetch(ids)}), 202
 
 
+def _saved_file(entry):
+    """A kept entry's own file as a response (Range / 206 / 416 as for any file), or None when there is none to play."""
+    opened = downloader.open_kept(entry)
+    if opened is None:
+        return None
+    f, name, size = opened
+    mime = testaudio.AUDIO_EXT.get(Path(name).suffix.lower())
+    if mime is None:  # not an audio file Reef keeps: never hand it out
+        f.close()
+        return None
+    resp = Response(wrap_file(request.environ, f), mimetype=mime, direct_passthrough=True,
+                    headers={"Cache-Control": "no-store"})
+    resp.content_length = size
+    try:
+        return resp.make_conditional(request.environ, accept_ranges=True, complete_length=size)
+    except RequestedRangeNotSatisfiable:
+        f.close()
+        raise
+
+
+def _saved_stream(track_id, fresh=None):
+    """The audio of a retired provider's song: its saved file, else its Navidrome copy, never the provider. A song that
+    isn't kept answers 404 GONE, so a player may look for the same song on YouTube (/api/replace)."""
+    entry = history.get(track_id)
+    if entry:
+        resp = _saved_file(entry)
+        if resp is not None:
+            return resp
+        nd_id = _library_id(entry)
+        if nd_id:
+            try:
+                return streamer.proxy(f"nd:{nd_id}", fresh=fresh)
+            except Exception as e:
+                return _failed(e, "nd")
+    name = store.RETIRED[store.source_of(track_id)]
+    return jsonify({"error": f"Reef no longer plays songs from {name}", "block": "GONE",
+                    "hint": f"Reef no longer plays songs from {name}"}), 404
+
+
 @app.get("/api/stream/<track_id>")
 def api_stream(track_id):
     t = _track(track_id)
-    if not t:
+    if not t and not _retired(track_id):
         abort(404)
-    if testaudio.covers(t[0].key):
+    if t and testaudio.covers(t[0].key):
         # REEF_TEST_AUDIO (loopback only): a local file per id, Range/206 from send_file; YouTube is never asked.
         path = testaudio.pick(t[2])
         return send_file(path, mimetype=testaudio.mimetype(path), conditional=True, max_age=0)
     # ?fresh=<token>: evict the cached URL and resolve again (the player's recovery). The first request
     # carrying a given token evicts; the reloaded element's later Range requests repeat it harmlessly.
     fresh = request.args.get("fresh", "").strip()[:64]
+    fresh = fresh if fresh not in ("", "0") else None
+    if not t:
+        return _saved_stream(_retired(track_id)[1], fresh)
     try:
-        return streamer.proxy(t[1], fresh=fresh if fresh not in ("", "0") else None)
+        return streamer.proxy(t[1], fresh=fresh)
     except Exception as e:
         return _failed(e, t[0].key)
 
@@ -1693,7 +1727,11 @@ def api_alias_delete():
 # ---------- settings ----------
 
 def _settings_body():
-    return jsonify({"values": settings.public(), "schema": settings.schema()})
+    """`library` is how clients learn that saved songs play: `enabled`, Navidrome is set up, so a kept song may stream
+    its `nd:<nd_id>` copy. /api/sources lists providers only. That the object is there at all also says this server
+    answers a retired provider's id from the saved copy alone; an older one lists "nd" in /api/sources instead."""
+    return jsonify({"values": settings.public(), "schema": settings.schema(),
+                    "library": {"enabled": navidrome.configured()}})
 
 
 @app.get("/api/settings")
@@ -1912,15 +1950,27 @@ def _lookup_cover(entry):
     return song["coverArt"]
 
 
+def _library_id(entry):
+    """A kept entry's Navidrome song id, looked up (like its cover) when it isn't known yet; None without one."""
+    if not navidrome.configured():
+        return None
+    if not entry.get("nd_id"):
+        _lookup_cover(entry)
+        entry = history.get(entry["id"]) or {}
+    nd_id = entry.get("nd_id")
+    return nd_id if isinstance(nd_id, str) and COVER_ID.match(nd_id) else None
+
+
 @app.get("/api/art/<track_id>")
 def api_art(track_id):
-    """Artwork for a track: its Navidrome cover once kept and scanned, else the source's own artwork."""
-    t = _track(track_id)
+    """Artwork for a track: its Navidrome cover once kept and scanned, else the source's own artwork (none for a
+    retired provider's song)."""
+    t = _track(track_id) or _retired(track_id)
     if not t:
         abort(404)
     src, track_id, native = t
     size = _art_size()
-    if src.can_keep and navidrome.configured():
+    if (src is None or src.can_keep) and navidrome.configured():
         entry = history.get(track_id)
         if entry:
             cover = entry.get("nd_cover") or _lookup_cover(entry)
@@ -1928,7 +1978,7 @@ def api_art(track_id):
                 resp = _navidrome_cover(cover, size)
                 if resp is not None:
                     return resp
-    found = src.art(native, size)
+    found = src.art(native, size) if src else None
     if not found:
         abort(404)
     if found[0] == "bytes":
@@ -1945,11 +1995,10 @@ def api_art(track_id):
 # YouTube Music / YouTube image hosts /api/thumb may fetch from (https, default port, no credentials).
 THUMB_HOST_SUFFIXES = (".googleusercontent.com", ".ggpht.com")
 THUMB_HOSTS = {"i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i9.ytimg.com"}
-# The exact artwork CDN hosts of the other sources' track art (JioSaavn, SoundCloud, Spotify, Apple Music, Bugs, Melon,
-# Genie), fetched as they are: no subdomain wildcards, so the proxy stays a fixed list of image hosts.
-THUMB_ART_HOSTS = {"c.saavncdn.com", "i1.sndcdn.com", "i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
-                   "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com", "image.bugsm.co.kr",
-                   "cdnimg.melon.co.kr", "image.genie.co.kr"}
+# The exact artwork CDN hosts of the other providers' track art (SoundCloud, Spotify, Apple Music), fetched as they are:
+# no subdomain wildcards, so the proxy stays a fixed list of image hosts.
+THUMB_ART_HOSTS = {"i1.sndcdn.com", "i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
+                   "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com"}
 THUMB_URL_MAX = 1024
 THUMB_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _GOOGLE_SIZE = re.compile(r"=(?:w\d+-h\d+|s\d+)((?:-[\w]+)*)$")
@@ -2036,15 +2085,16 @@ def api_lyrics_search():
 def api_lyrics(track_id):
     """Lyrics for the Now Playing view. The client sends what it shows (title, artist, ...) as hints,
     since only kept tracks are known server-side."""
-    t = _track(track_id)
+    t = _track(track_id) or _retired(track_id)
     if not t:
         abort(404)
-    src, track_id, native = t
+    _, track_id, native = t
+    key = store.source_of(track_id)
     args = request.args
     title, artist, album = _hint(args.get("title")), _hint(args.get("artist")), _hint(args.get("album"))
     duration = _seconds(args.get("duration"))
     found = lyrics.pinned(track_id)  # the user's pick wins over everything, the library's tags too
-    if not found and src.key == "nd":
+    if not found and key == "nd":
         nd = navidrome.lyrics(native)  # what Navidrome reads from the file's tags (Reef embeds them on keep)
         if nd:
             found = {**nd, "provider": "navidrome", "offset_ms": lyrics.offset(track_id)}
@@ -2053,7 +2103,7 @@ def api_lyrics(track_id):
         if entry:  # normally a cache hit: the keep looked lyrics up under this id
             title, artist = title or _hint(entry.get("title")), artist or _hint(entry.get("channel"))
             album, duration = album or _hint(entry.get("album")), duration or _seconds(entry.get("duration"))
-        if src.key == "yt":
+        if key == "yt":
             # "Artist - Song (Official Video)" from channel "ArtistVEVO" -> ("Song", "Artist"), as a keep tags it.
             title, artist = tagging.guess(title, artist)
     # No title means nothing to search by; the chain would cache that as a miss for a day.
@@ -2069,7 +2119,7 @@ def api_lyrics(track_id):
 @app.put("/api/lyrics/<track_id>/offset")
 def api_lyrics_offset(track_id):
     """{ms}: this track's lyrics timing, -10000..10000 (+ = lyrics later). Stored with its lyrics cache entry."""
-    t = _track(track_id)
+    t = _track(track_id) or _retired(track_id)
     if not t:
         abort(404)
     body = request.get_json(silent=True)
@@ -2084,7 +2134,7 @@ def api_lyrics_offset(track_id):
 def api_lyrics_pin(track_id):
     """{lrclib_id}: show (and embed on a later keep) this LRCLIB record for the track; automatic lookups never
     replace it. -> the lyrics, like GET."""
-    t = _track(track_id)
+    t = _track(track_id) or _retired(track_id)
     if not t:
         abort(404)
     body = request.get_json(silent=True)
@@ -2101,7 +2151,7 @@ def api_lyrics_pin(track_id):
 
 @app.delete("/api/lyrics/<track_id>/pin")
 def api_lyrics_unpin(track_id):
-    t = _track(track_id)
+    t = _track(track_id) or _retired(track_id)
     if not t:
         abort(404)
     return ("", 204) if lyrics.unpin(t[1]) else (jsonify({"error": "Nothing pinned"}), 404)

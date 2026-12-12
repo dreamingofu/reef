@@ -1,5 +1,8 @@
 # Service connections API (Amazon Music, Deezer, Qobuz, TIDAL)
 
+> **Retired (2026-12-12).** The four services below are no longer a Reef source: nothing at runtime imports, lists or calls them. `/api/connections` is not registered. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 `connection_api.py` is a Flask Blueprint over the process-wide connection host, `signed_session.default_host()`.
 In production that is Reef's own service, `sources/provider_connections.py`
 ([direct_providers.md](direct_providers.md)); the retired third-party signed gateway (`SignedSessionHost`,

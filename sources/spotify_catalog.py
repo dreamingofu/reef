@@ -1,6 +1,6 @@
 """Spotify's public web catalog (open.spotify.com, as an anonymous web player): song search, one song's tags and
-cover art. Catalog only: Spotify's audio is never streamed; `resolve` plays the same song from YouTube or
-Monochrome (sources/catalog_matching.py), and the track keeps its "sp:<id>" id.
+cover art. Catalog only: Spotify's audio is never streamed; `resolve` plays the same song from YouTube
+(sources/catalog_matching.py), and the track keeps its "sp:<id>" id.
 
 Ported to Python from the spotify-web metadata extension 1.10.2 (https://github.com/zarzet/spotify-web, packaged
 for Mornye, Apache-2.0; see docs/sources/spotify_catalog.md), only what Reef's Source interface needs:

@@ -83,15 +83,14 @@ test("thumbSrc: only the hosts /api/thumb takes", () => {
   assert.equal(DC.thumbSrc("https://lh3.googleusercontent.com/a=w544-h544-l90-rj"),
     "/api/thumb?u=" + encodeURIComponent("https://lh3.googleusercontent.com/a=w544-h544-l90-rj") + "&size=64");
   assert.ok(DC.thumbSrc("https://i.ytimg.com/vi/x/hqdefault.jpg?sqp=1", 96).endsWith("&size=96"));
-  for (const art of ["https://i.scdn.co/image/ab67", "https://is3-ssl.mzstatic.com/image/thumb/x/300x300bb.jpg",
-    "https://cdnimg.melon.co.kr/cm2/album/images/500.jpg?304808", "https://image.bugsm.co.kr/album/images/500/1.jpg",
-    "https://image.genie.co.kr/Y/1/600x600.JPG", "https://c.saavncdn.com/1/Song-500x500.jpg"]) {
+  for (const art of ["https://i.scdn.co/image/ab67", "https://is3-ssl.mzstatic.com/image/thumb/x/300x300bb.jpg"]) {
     assert.ok(DC.thumbSrc(art), art);
   }
   for (const bad of ["http://i.ytimg.com/x", "https://evil.example/x", "https://lh3.googleusercontent.com.evil.example/x",
     "https://lh3.googleusercontent.com/x?y=1", "https://i.ytimg.com:444/x", "https://u:p@i.ytimg.com/x", "", null, "nonsense",
     "https://evil.i.scdn.co/x", "https://i.scdn.co.evil.example/x", "https://is9-ssl.mzstatic.com/x.jpg",
-    "https://aac.saavncdn.com/1/x_320.mp4", "http://i.scdn.co/x"]) {
+    "https://cdnimg.melon.co.kr/cm2/album/images/500.jpg?304808", "https://image.bugsm.co.kr/album/images/500/1.jpg",
+    "https://image.genie.co.kr/Y/1/600x600.JPG", "https://c.saavncdn.com/1/Song-500x500.jpg", "http://i.scdn.co/x"]) {
     assert.equal(DC.thumbSrc(bad), null, String(bad));
   }
 });

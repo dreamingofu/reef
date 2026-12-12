@@ -1,6 +1,6 @@
 """Playing a catalog-only track through the same song on an existing audio source.
 
-Catalog sources (Spotify, Apple Music, Bugs, Melon, Genie) know songs, not audio Reef may stream. Their `resolve`
+Catalog sources (Spotify, Apple Music) know songs, not audio Reef may stream. Their `resolve`
 calls `resolve_catalog(source, native_id, turn)`, which:
 
 - reads the song's own tags from `source.info` (title, artist, duration, album); without a title and an artist
@@ -8,20 +8,20 @@ calls `resolve_catalog(source, native_id, turn)`, which:
 - uses a manual fix first: a "Wrong song? Paste link" entry in matches.json keyed by the catalog id itself
   ("sp:<id>", never the shared "q:artist|title" key, where "Song (Live)" and "Song" collide);
 - else a recent match of this very catalog id (in memory, bounded, re-checked against the source being on);
-- else searches the enabled audio sources (YouTube, then Monochrome), at most MAX_QUERIES searches of CANDIDATES
-  results, and keeps what matching.best accepts under stricter rules: the artist must be known and alike, the
+- else searches YouTube, at most MAX_QUERIES searches of CANDIDATES results, and keeps what matching.best accepts under stricter rules: the artist must be known and alike, the
   version words (live, remix, sped up, ...) must agree, and a known duration must be within DURATION_GAP (a 30 s
   preview or an extended mix is another recording);
 - resolves that track on its own source (passing `turn` through) and returns the source's entry with `matched`
   {id, source, score, origin}: the stream is the audio source's, never the catalog's metadata or preview URL.
 
 The catalog id stays the track's id everywhere (likes, queue, history); only the stream comes from the match.
-Only "yt" and "mc" are audio sources here, so a catalog source can never resolve through another catalog source.
+Only "yt" is an audio source here, so a catalog source can never resolve through another catalog source or a retired
+provider (a manual fix that names one is left in matches.json and ignored).
 No lock is held while a search or resolve runs.
 
 The streamer's hooks reach the audio source the stream really came from:
 - `usable` and `failed` go by the entry's own `matched` {id, source, origin}: this catalog track's origin, a
-  canonical yt/mc id and that id's own source, still on. Anything else is not trusted: `usable` says False (the
+  canonical YouTube id and that id's own source, still on. Anything else is not trusted: `usable` says False (the
   entry is resolved again) and `failed` tells no one. A late failure of an older match's entry goes to that older
   match, never to the newer choice. So the streamer must keep `matched` (at least id, source and origin) on the
   entries it caches and hands back to these hooks.
@@ -42,8 +42,8 @@ import store
 
 logger = logging.getLogger(__name__)
 
-AUDIO_KEYS = ("yt", "mc")  # chip order: YouTube first, Monochrome when YouTube had nothing near-certain
-MAX_QUERIES = 2            # searches per match: title + artist on each audio source, else title alone
+AUDIO_KEYS = ("yt",)  # the only audio a catalog song may be matched to
+MAX_QUERIES = 2            # searches per match: title + artist, then the title alone
 CANDIDATES = 10            # search results scored per query
 ACCEPT = 0.45              # the match plays in place of what the user picked: /api/replace's stricter floor
 STOP = 0.93
@@ -93,7 +93,7 @@ def _audio_sources():
 
 
 def _split(tid):
-    """(key, native id) of a canonical yt/mc id, else None."""
+    """(key, native id) of a canonical id of an audio source, else None."""
     if not isinstance(tid, str) or store.track_id(tid) != tid:
         return None
     key = store.source_of(tid)
@@ -240,7 +240,7 @@ def resolve_catalog(source, native_id, turn=None):
     origin = source.track_id(native_id)
     audio = _audio_sources()
     if not audio:
-        raise SourceUnavailable("Turn on YouTube or Monochrome to play catalog songs")
+        raise SourceUnavailable("YouTube is off, so catalog songs can't play")
     t0, now = time.monotonic(), time.time()
     started = _start()
     pick = _pinned(origin, audio)
@@ -277,7 +277,7 @@ def matched(source, native_id):
 
 def resolved_from(source, native_id, entry):
     """(audio source, native id) `entry` was resolved from: its `matched` names this catalog track as origin and a
-    canonical yt/mc id with that id's own source, which is on. Else None: never a hook target to trust."""
+    canonical YouTube id with that id's own source, which is on. Else None: never a hook target to trust."""
     m = entry.get("matched") if isinstance(entry, dict) else None
     if not isinstance(m, dict) or m.get("origin") != source.track_id(native_id):
         return None
