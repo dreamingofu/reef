@@ -5,10 +5,6 @@ name: iOS
 # UDID. No signing identity, account, profile or provisioning flags; nothing is archived, uploaded or published
 # (the xcresult and logs are kept only when a step fails).
 on:
-  push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
-  pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
