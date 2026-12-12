@@ -30,8 +30,6 @@ SCHEMA = {
                        "help": "Stream kept songs from Navidrome instead of YouTube: faster, and works when YouTube blocks."},
     "autoplay_radio": {"type": "bool", "default": lambda: True, "label": "Autoplay",
                        "help": "Keep playing similar songs when the queue runs out (default for new devices)."},
-    "sponsorblock_keep": {"type": "bool", "default": lambda: config.SPONSORBLOCK, "label": "Cut non-music parts on keep",
-                          "help": "Remove SponsorBlock segments (intros, talking, sponsors) from kept YouTube songs."},
     "replaygain": {"type": "bool", "default": lambda: config.REPLAYGAIN, "label": "Volume levelling tags",
                    "help": "Measure kept songs and write ReplayGain tags so they play at an even volume."},
     "lrc_sidecar": {"type": "bool", "default": lambda: config.LRC_SIDECAR, "label": "Lyrics .lrc files",
@@ -40,9 +38,6 @@ SCHEMA = {
                       "help": "Before keeping a YouTube song, look for the same recording on Monochrome and keep it "
                               "as FLAC; otherwise keep from YouTube as usual. Monochrome is a third-party Tidal "
                               "proxy: legally grey and only as reliable as it is."},
-    "sponsorblock_play": {"type": "bool", "default": lambda: True, "label": "Skip non-music parts while playing",
-                          "help": "Jump over intros and talking that SponsorBlock users marked as non-music in "
-                                  "YouTube songs (each part once; seek back into it to hear it)."},
     "replace_dead_tracks": {"type": "bool", "default": lambda: True, "label": "Replace removed songs",
                             "help": "When a song in the queue was removed or is blocked, play the same song from "
                                     "another upload instead of skipping it (only the queue changes)."},

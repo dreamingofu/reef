@@ -33,10 +33,10 @@ struct TrackDownloadControl: View {
                 .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
                 .accessibilityLabel("Sending to Android")
         } else if jobs.isOnAndroid(track, library: library, on: server) {
+            // Where its Download button was: filled and red, like a like, says it is done.
             Image(systemName: "arrow.down.circle.fill")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 24, minHeight: ReefTheme.minTap)
+                .foregroundStyle(ReefTheme.accent)
+                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
                 .accessibilityLabel("Downloaded to Android")
                 .accessibilityIdentifier("track.downloaded.\(track.id)")
         } else if catalog.canKeep(track, on: server) {
@@ -45,7 +45,7 @@ struct TrackDownloadControl: View {
                 Task { await jobs.keep(track, using: api) }
             }
             .labelStyle(.iconOnly)
-            .foregroundStyle(ReefTheme.accent)
+            .foregroundStyle(.secondary)
             .buttonStyle(.reefIcon)
             .accessibilityLabel("Download “\(track.title)” to Android")
             .accessibilityIdentifier("track.download.\(track.id)")
@@ -73,6 +73,7 @@ struct PlayerDownloadButton: View {
         } else if jobs.isOnAndroid(track, library: library, on: server) {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.title3)
+                .foregroundStyle(ReefTheme.accent)
                 .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
                 .accessibilityLabel("Downloaded to Android")
                 .accessibilityIdentifier("nowPlaying.download")
@@ -136,7 +137,7 @@ struct DownloadAllButton: View {
                 }
             }
             .accessibilityLabel(title)
-            .buttonStyle(.reefSoft)
+            .buttonStyle(.reefQuiet)
             .disabled(running || count == 0)
             .opacity(running || count == 0 ? 0.6 : 1)
             .accessibilityHint("Saves this playlist's songs on your Android server, not on this iPhone")

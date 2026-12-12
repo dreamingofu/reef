@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The tab bar accessory: a progress hairline over what's playing, Play / Pause and Next. Tapping the title opens
-/// Now Playing.
+/// The tab bar accessory: a progress hairline over what's playing, Play / Pause and Next, on a matte surface so no
+/// cover behind it tints the controls. Tapping the title opens Now Playing. With nothing queued it is one quiet line.
 struct MiniPlayerView: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
@@ -10,58 +10,81 @@ struct MiniPlayerView: View {
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
-        HStack(spacing: ReefTheme.Gap.md) {
-            ArtworkView(url: playback.currentTrack.flatMap { settings.api.artworkURL(for: $0.id, size: ArtworkSize.row) },
-                        identity: playback.currentTrack.flatMap(ArtworkIdentity.track),
-                        cornerRadius: ReefTheme.Radius.thumb, provenance: $artworkMatch)
-                .frame(width: min(artSide, 48), height: min(artSide, 48))
-            Button(action: openNowPlaying) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(playback.currentTrack?.title ?? "Not playing")
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("miniPlayer.title")
-                    HStack(spacing: 4) {
-                        if artworkMatch != nil {
-                            SpotifyGlyph()
-                        }
-                        if let artist = playback.currentTrack?.artist, !artist.isEmpty {
-                            Text(artist)
-                            Text("·")
-                                .accessibilityHidden(true)
-                        }
-                        Text(playback.status.label)
-                            .accessibilityIdentifier("miniPlayer.status")
+        HStack(spacing: 0) {
+            if let track = playback.currentTrack {
+                Button(action: openNowPlaying) {
+                    HStack(spacing: ReefTheme.Gap.md) {
+                        ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
+                                    identity: .track(track), cornerRadius: ReefTheme.Radius.thumb,
+                                    provenance: $artworkMatch)
+                            .frame(width: min(artSide, 40), height: min(artSide, 40))
+                        details(track)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(playback.currentTrack == nil)
-            .spotifyArtworkAccessibility(artworkMatch)
-            .contextMenu {
-                SpotifyArtworkMenuSection(match: artworkMatch)
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Now Playing")
+                .spotifyArtworkAccessibility(artworkMatch)
+                .contextMenu {
+                    SpotifyArtworkMenuSection(match: artworkMatch)
+                }
+            } else {
+                Text("Not playing")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("miniPlayer.title")
             }
             PlayPauseButton()
                 .font(.title3)
                 .foregroundStyle(ReefTheme.accent)
                 .buttonStyle(.reefIcon)
                 .accessibilityIdentifier("miniPlayer.playPause")
-            Button("Next", systemImage: "forward.fill", action: playback.next)
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .foregroundStyle(ReefTheme.accent)
-                .buttonStyle(.reefIcon)
-                .disabled(!playback.hasNext)
+            if playback.currentTrack != nil {
+                Button("Next", systemImage: "forward.fill", action: playback.next)
+                    .labelStyle(.iconOnly)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .buttonStyle(.reefIcon)
+                    .disabled(!playback.hasNext)
+            }
         }
-        .padding(.horizontal, ReefTheme.Gap.lg)
+        .padding(.leading, ReefTheme.Gap.lg)
+        .padding(.trailing, ReefTheme.Gap.sm)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ReefTheme.surface)
         .overlay(alignment: .top) {
-            MiniProgressLine()
-                .padding(.horizontal, 22)
+            if playback.currentTrack != nil {
+                MiniProgressLine()
+                    .padding(.horizontal, 22)
+            }
         }
+    }
+
+    private func details(_ track: Track) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(track.title)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("miniPlayer.title")
+            HStack(spacing: 4) {
+                if artworkMatch != nil {
+                    SpotifyGlyph()
+                }
+                if !track.artist.isEmpty {
+                    Text(track.artist)
+                    Text("·")
+                        .accessibilityHidden(true)
+                }
+                Text(playback.status.label)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("miniPlayer.status")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -71,6 +94,8 @@ private struct MiniProgressLine: View {
 
     var body: some View {
         GeometryReader { proxy in
+            Capsule()
+                .fill(ReefTheme.outline)
             Capsule()
                 .fill(ReefTheme.accent)
                 .frame(width: proxy.size.width * fraction)

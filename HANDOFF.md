@@ -1,10 +1,37 @@
 # Reef — handoff notes (resume on another machine)
 
+## Native iPhone redesign · 2026-12-12
+
+- The owner chose Familiar Shelves for the native SwiftUI app. Dark appearance, red accents, and white type define the palette. Apple Music and Spotify set the quality bar. Playback, cross-source search, and library management carry equal priority. See `PRODUCT.md`, `ios/DESIGN.md`, and `ios/.impeccable/surfaces/reef-app-rootview-swift.md`.
+- Worktree `UI-UX`, branch `dreamingofu/UI/UX`, base `b370dbe`. Claude implemented the redesign in Run `run_2aba90e4d7b9`, Dispatch `ctx_69bb9e73a562`, and released writer ownership. The separate **pages UI** Codex tab `term_ad9976cc-ca39-4caa-9177-999542359efe` handles page-by-page Impeccable design. It refreshed `ios/DESIGN.md` and released that file. Codex reviewed and accepted the redesign.
+- Final screenshots use the iPhone 17 simulator on iOS 26.5. The dark capture passed against Light system appearance. Result `/tmp/reef-ui-redesign/cap-17.xcresult`. Preview `.impeccable/mocks/reef-ios-iphone-17.png`. Impeccable cleared the reviewed contrast and cover-alignment fixes.
+- Standard-size checks on iPhone 17. 429 Swift tests passed and two opt-in live probes skipped. The focused UI suite passed 20 tests. Both initially failing UI assertions passed after targeted test fixes. The separate appearance capture also passed, for 23 successful UI checks across the three runs. Results `/tmp/reef-ui-redesign/final-17.xcresult`, `rerun-17.xcresult`, and `cap-17.xcresult`. No app crash attachments. The final tree passed `build-for-testing`. Catalog, connection settings, and download history had additional passes before the final contrast changes.
+- Player presentation uses a native SwiftUI sheet from both entry points. UIKit logged a morph crash on dismissal with the earlier zoom. The zoom was removed, and the final sheet dismissal test confirmed the same song and queue afterward. Search retains saved query and results across tab changes. Downloads and playlists retain the existing server-backed state.
+- Keep only one iPhone 17 simulator booted during Reef work. The owner stopped enlarged-text testing for this personal app. That test was removed. Reef is open in the iPhone 17 simulator in fixture mode at standard text size.
+
+## Earlier Reef work
+
 Last updated: 2026-10-22 (Round 16, UI remake step 5, audit batches 1-7 accepted by the root and committed locally;
 batch 3 = credentials / API / CSRF, batch 4 = updater health auth, batch 5 = JS proof in CI, batch 6 = frontend
 async correctness, batch 7 = tiny-art cache byte budget). The required audit / refactor work is complete; `9d71366` was
 later pushed and installed on the Android phone with the owner's authorization. Open: an unreproduced owner report
 (Home → Library stops playback), see CURRENT.
+
+## CURRENT: SponsorBlock removed (Music/Playtest, 2026-12-12)
+
+- **Baseline**: branch `dreamingofu/Music/Playtest`, `b370dbe`. Live deployment pending.
+- **Symptom** (owner): sections of downloaded and streamed songs jumped. Both paths reproduced on local media with a
+  mocked segment lookup: the web player seeked past the segment, and a keep with the cut on saved a shortened file.
+- **Decisions**: removed outright rather than defaulted off. Gone: the player's automatic skips, the cut on keep, the
+  settings `sponsorblock_play` / `sponsorblock_keep`, `REEF_SPONSORBLOCK`, `GET /api/segments/<id>`, `segments.py`.
+  Old `settings.json` / `reef.env` files and backups that still name them load as before (unknown keys are ignored; a
+  restore counts them as skipped), so the backup schema version is unchanged. Songs already saved are untouched: one
+  kept with the cut on stays shortened.
+- **Superseded below**: every SponsorBlock / `/api/segments` / `sponsorblock_*` mention in the dated Round entries
+  describes what shipped then, not the current app.
+- **Checks**: the retired-route, settings, backup, downloader and playback tests fail on `b370dbe` and pass here.
+  `node --test tests/js/` 228 passed; `python -m pytest -q` 3191 passed, 88 skipped, 4 live tests deselected;
+  `ruff check .` and `git diff --check` clean. Not checked on a phone.
 
 ## CURRENT supervision (read first; 2026-10-22, written for a session rotation)
 
@@ -483,7 +510,7 @@ Pass the Navidrome password through the environment. Don't put it in a committed
   (runtime overrides of env defaults) sit on it; their files default next to history.json (Round 10).
 - `scrobble.py` (ListenBrainz queue + worker), `updater.py` (version check, in-app update child), `backup.py`
   (backup / restore / daily snapshots), `health.py` (`/api/health/sources`): Round 12.
-- `matching.py` (same-song scoring + `matches.json`), `segments.py` (SponsorBlock at play time): Round 13.
+- `matching.py` (same-song scoring + `matches.json`): Round 13.
 - `lyrics.py` (LRCLIB, the provider chain, cache, offset/pin, embedding) + `lyrics_providers.py` (SimpMusic,
   YouTube Music, BetterLyrics TTML, the text checks): Round 14.
 - `personal.py` (opt-in anonymous YouTube Music personalisation), `charts.py` (YouTube Music charts),

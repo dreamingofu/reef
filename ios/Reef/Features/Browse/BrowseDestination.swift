@@ -62,14 +62,16 @@ private struct SettingsToolbar: ViewModifier {
         content.toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape", action: openSettings)
+                    .tint(.primary)
                     .accessibilityIdentifier("settings.open")
             }
         }
     }
 }
 
-/// The big art, then the title, its details and Play / Shuffle, left-aligned over a page's tracks. With an
-/// `identity` the art may be Spotify's, and then a link under it says so.
+/// The art beside the title and its details (over them at accessibility text sizes), then Play / Shuffle, so a page's
+/// first tracks show above the player on a compact phone. With an `identity` the art may be Spotify's, and then a link
+/// under it says so.
 struct PageHeader: View {
     let artwork: URL?
     var identity: ArtworkIdentity?
@@ -85,34 +87,37 @@ struct PageHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-            // Compact enough that the first songs show above the player on a small phone.
-            ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover, isCircle: isCircle,
-                        provenance: $artworkMatch)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? 160 : 200)
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-                .frame(maxWidth: .infinity)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.md))
+                : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.lg))
+            layout {
+                ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover,
+                            isCircle: isCircle, provenance: $artworkMatch)
+                    .frame(width: 136, height: 136)
+                VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
+                    Text(title)
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("page.title")
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let artworkMatch {
                 SpotifyArtworkLink(match: artworkMatch)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, -ReefTheme.Gap.sm)
-            }
-            Text(title)
-                .font(.title2.bold())
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("page.title")
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.headline)
-                    .foregroundStyle(ReefTheme.accent)
-            }
-            if let detail, !detail.isEmpty {
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
+                    .padding(.vertical, -ReefTheme.Gap.sm)
             }
             PlayShuffleButtons(tracks: tracks)
-                .padding(.top, ReefTheme.Gap.xs)
             if let downloadKey {
                 DownloadAllButton(tracks: tracks, key: downloadKey)
             }
@@ -120,8 +125,7 @@ struct PageHeader: View {
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: ReefTheme.Gap.sm, leading: 4, bottom: ReefTheme.Gap.sm, trailing: 4))
+        .reefRow()
     }
 }
 

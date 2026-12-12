@@ -21,7 +21,7 @@ struct PlaylistDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .alert("Rename Playlist", isPresented: $isRenaming) {
-            TextField("Name", text: $draftName)
+            TextField("Name", text: $draftName, prompt: .reefPrompt("Name"))
                 .accessibilityIdentifier("playlist.nameField")
             Button("Cancel", role: .cancel) {}
             Button("Rename", action: rename)
@@ -44,7 +44,7 @@ struct PlaylistDetailView: View {
                        title: detail.name, subtitle: detail.description,
                        detail: detail.tracks.count == 1 ? "1 song" : "\(detail.tracks.count) songs",
                        tracks: detail.tracks, downloadKey: "saved:\(id)")
-            Section("Songs") {
+            Section(heading: "Songs") {
                 if detail.tracks.isEmpty {
                     Text("No songs yet. Add some from any song's menu.")
                         .foregroundStyle(.secondary)
@@ -60,7 +60,7 @@ struct PlaylistDetailView: View {
             }
             .reefRow()
         }
-        .reefCanvas()
+        .reefList()
         .refreshable(action: reload)
     }
 
@@ -149,7 +149,7 @@ struct AddToPlaylistSheet: View {
                     }
                     .disabled(playlists.isCreating || addingTo != nil)
                 }
-                .reefRow()
+                .reefFormRow()
                 Section("Playlists") {
                     switch playlists.summaries(on: settings.address) {
                     case .idle, .loading:
@@ -179,7 +179,7 @@ struct AddToPlaylistSheet: View {
                         }
                     }
                 }
-                .reefRow()
+                .reefFormRow()
             }
             .reefCanvas()
             .navigationTitle(tracks.count == 1 ? "Add “\(tracks[0].title)”" : "Add \(tracks.count) Songs")
@@ -190,7 +190,7 @@ struct AddToPlaylistSheet: View {
                 }
             }
             .alert("New Playlist", isPresented: $isNaming) {
-                TextField("Name", text: $newName)
+                TextField("Name", text: $newName, prompt: .reefPrompt("Name"))
                     .accessibilityIdentifier("playlist.nameField")
                 Button("Cancel", role: .cancel) {}
                 Button("Create", action: createAndAdd)

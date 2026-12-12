@@ -22,7 +22,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Server address", text: $model.draft)
+                    TextField("Server address", text: $model.draft, prompt: .reefPrompt("Server address"))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -39,17 +39,17 @@ struct SettingsView: View {
                         Text("Reef's address on your tailnet. Changing it stops playback.")
                     }
                 }
-                .reefRow()
+                .reefFormRow()
                 Section("Status") {
                     HealthStatusView(state: model.health)
                 }
-                .reefRow()
+                .reefFormRow()
                 ProviderConnectionsSection()
-                    .reefRow()
+                    .reefFormRow()
             }
             .reefCanvas()
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(presentation == .sheet ? .inline : .large)
+            .toolbarTitleDisplayMode(presentation == .sheet ? .inline : .inlineLarge)
             .toolbar {
                 if presentation == .sheet {
                     ToolbarItem(placement: .confirmationAction) {

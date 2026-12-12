@@ -33,8 +33,9 @@ final class SourceStripUITests: XCTestCase {
             XCTAssertEqual(value.contains("Default"), key == "yt", "\(key): \(value)")
             XCTAssertEqual(value.contains("Matched audio"), Self.catalog.contains(key), "\(key): \(value)")
             XCTAssertEqual(button.isSelected, key == "yt", key)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44, key)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44, key)
+            // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44 - 0.001, key)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44 - 0.001, key)
         }
         XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: YouTube, Default")
         XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)

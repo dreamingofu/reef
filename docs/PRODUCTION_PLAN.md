@@ -7,14 +7,14 @@ audit of Reef itself (at `697592d`, after rounds 1-5). It complements `docs/INTE
 | Repo | What it is | Most useful for Reef |
 |---|---|---|
 | [Metrolist](https://github.com/MetrolistGroup/Metrolist) | Kotlin YT Music client (InnerTune family) | Playback error recovery, stream URL cache, radio fallback chain, InnerTube request shapes |
-| [ArchiveTune](https://github.com/rukamori/ArchiveTune) | Metrolist relative with its own InnerTube core + lyrics submodule | Client fallback order, 7-provider lyrics chain, play-time SponsorBlock, ListenBrainz |
+| [ArchiveTune](https://github.com/rukamori/ArchiveTune) | Metrolist relative with its own InnerTube core + lyrics submodule | Client fallback order, 7-provider lyrics chain, ListenBrainz |
 | [Flow](https://github.com/Flow-Tube/Flow) | Kotlin privacy-first YouTube/YT Music client | 403 classification + client gating, playability verdicts, diagnostics, radio/quick-pick rules |
 | [Meld](https://github.com/FrancescoGrazioso/Meld) | Metrolist fork: Spotify metadata, YouTube playback | Host cooldowns, cross-source matching numbers, lazy queue resolve, structured logging |
 | [Gyawun](https://github.com/sheikhhaziq/gyawun_music) | Flutter YT Music client | Mid-stream resume, anonymous visitorData personalisation, home feed layout |
 | [Musify](https://github.com/gokadzev/Musify) | Flutter YouTube music app | Player error policy, audio format filter, log viewer, seed-based recommendations, live client tests |
 | [BloomeeTunes](https://github.com/HemantKArya/BloomeeTunes) | Flutter + Rust plugin player (sources in kojima-ui/bloom-factory) | Error categorisation, Last.fm stations/scrobbling, charts, backup format |
 
-Already done in Reef, not repeated here: proper tags, square covers, keep retries, duplicate guard, SponsorBlock on keep,
+Already done in Reef, not repeated here: proper tags, square covers, keep retries, duplicate guard,
 LRCLIB lyrics + lyrics view, ReplayGain on keeps, Media Session, shuffle/repeat, play next / up next, sleep timer,
 session restore, prefetch, iOS fragmented-m4a duration fix.
 
@@ -235,12 +235,8 @@ Sources: Meld `queues/SpotifyQueue.kt:55-140`; BloomeeTunes `smart_track_replace
 - When a track is `GONE` (P0.4), search `ytmsearch`/Monochrome for the same song (match ≥ 0.45, early stop ≥ 0.93),
   swap it into queue and history, toast it. Setting.
 
-### P1.9 SponsorBlock at play time (S)
-Sources: ArchiveTune `SponsorBlockRepository.kt:111-150`, `SponsorBlockPlaybackController.kt:132-147`; Musify
-`common_services.dart:564-613`.
-`/api/segments/<id>` → `GET https://sponsor.ajay.app/api/skipSegments/<sha256(id)[:4]>?categories=["music_offtopic"]&actionTypes=["skip"]&service=YouTube`
-(hash prefix keeps the id private; pick the matching `videoID` from the array). 404 = none, cached; other errors not
-cached. Client seeks past each segment once on `timeupdate`. Toggle; YouTube source only.
+### P1.9 (removed)
+SponsorBlock skips at play time were added, then removed at the owner's request (2026-12-12).
 
 ### P1.10 "For you" shelves from local data (S)
 Sources: Musify `common_services.dart:190-303`; Flow `MusicQuickPicks.kt`, `MusicBrainLearn.kt`; BloomeeTunes
@@ -322,4 +318,4 @@ dependency.
 3. **P1.1** YouTube Music module → radio → home/charts (this is already Phase 4 on the Mac).
 4. **P1.4** scrobbling + **P1.5** Navidrome playback for kept tracks.
 5. **P1.6** matching → P1.8 dead-track recovery, P1.7 lossless upgrade, P2 imports.
-6. **P1.3** extra lyrics providers, P1.9 SponsorBlock at play time, P1.10 For you, P1.11-P1.14.
+6. **P1.3** extra lyrics providers, P1.10 For you, P1.11-P1.14.

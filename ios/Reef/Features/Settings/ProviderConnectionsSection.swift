@@ -55,7 +55,7 @@ struct ProviderConnectionsSection: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             // Secure: the link carries a one-time code, which never shows on screen or to accessibility.
-            SecureField("Sign-in link", text: text)
+            SecureField("Sign-in link", text: text, prompt: .reefPrompt("Sign-in link"))
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

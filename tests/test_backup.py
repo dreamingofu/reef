@@ -209,17 +209,34 @@ def test_daily_snapshots_keep_seven(files, monkeypatch):
 
 
 def test_round13_settings_are_backed_up_and_restored(files, client):
-    """keep_lossless, sponsorblock_play and replace_dead_tracks are preferences: they travel with a backup."""
-    assert {"keep_lossless", "sponsorblock_play", "replace_dead_tracks"} <= set(backup.SETTINGS_KEYS)
+    """keep_lossless and replace_dead_tracks are preferences: they travel with a backup."""
+    assert {"keep_lossless", "replace_dead_tracks"} <= set(backup.SETTINGS_KEYS)
     assert set(backup.SETTINGS_KEYS) <= set(settings.SCHEMA)
-    settings.update({"keep_lossless": True, "sponsorblock_play": False, "replace_dead_tracks": False})
+    settings.update({"keep_lossless": True, "replace_dead_tracks": False})
     doc = backup.build(now=T0)
-    assert doc["sections"]["settings"] == {"keep_lossless": True, "sponsorblock_play": False,
-                                           "replace_dead_tracks": False}
-    settings.update({"keep_lossless": None, "sponsorblock_play": None, "replace_dead_tracks": None})
+    assert doc["sections"]["settings"] == {"keep_lossless": True, "replace_dead_tracks": False}
+    settings.update({"keep_lossless": None, "replace_dead_tracks": None})
     assert client.post("/api/restore?mode=replace", json=doc).status_code == 200
-    assert (settings.get("keep_lossless"), settings.get("sponsorblock_play"), settings.get("replace_dead_tracks")) == \
-        (True, False, False)
+    assert (settings.get("keep_lossless"), settings.get("replace_dead_tracks")) == (True, False)
+
+
+@pytest.mark.parametrize("mode", ["merge", "replace"])
+def test_backups_with_retired_sponsorblock_settings_still_restore(files, client, mode):
+    """An older backup carries sponsorblock_*: they're skipped like any unknown key, everything else applies."""
+    doc = {"format": backup.FORMAT, "schemaVersion": backup.SCHEMA_VERSION, "sections": {
+        "likes": [track(YT)],
+        "settings": {"sponsorblock_keep": True, "sponsorblock_play": False, "keep_lossless": True,
+                     "prefer_library": False}}}
+    r = client.post(f"/api/restore?mode={mode}", json=doc)
+    assert r.status_code == 200 and r.get_json()["sections"]["settings"]["skipped"] == 2
+    assert settings.get("keep_lossless") is True and settings.get("prefer_library") is False
+    assert [e["id"] for e in likes.entries()] == [YT]
+    assert backup.build(now=T0)["sections"]["settings"] == {"keep_lossless": True, "prefer_library": False}
+
+
+def test_retired_settings_in_the_file_are_not_exported(files):
+    config.SETTINGS_FILE.write_text(json.dumps({"sponsorblock_keep": True, "sponsorblock_play": True, "ytmusic": False}))
+    assert backup.build(now=T0)["sections"]["settings"] == {"ytmusic": False}
 
 
 # ---------- hostile and malformed backups (audit F1) ----------

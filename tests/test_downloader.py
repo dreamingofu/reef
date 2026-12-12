@@ -7,6 +7,7 @@ import threading
 import pytest
 import requests
 import yt_dlp
+from yt_dlp.postprocessor.sponsorblock import SponsorBlockPP
 
 import app
 import config
@@ -134,23 +135,17 @@ def test_options_are_accepted_by_yt_dlp():
     assert "EmbedThumbnailPP" in names["post_process"]
 
 
-def test_sponsorblock_only_with_flag(monkeypatch):
-    monkeypatch.setattr(config, "SPONSORBLOCK", False)
-    assert "ModifyChapters" not in _keys(downloader._options({}))
-    ydl = yt_dlp.YoutubeDL({"quiet": True})
-    assert "after_filter" not in [w for _, w in downloader._custom_pps(ydl)]
-
-    monkeypatch.setattr(config, "SPONSORBLOCK", True)
+def test_keeps_never_cut_the_audio(monkeypatch, tmp_path):
+    """No chapter cutting and no SponsorBlock lookup, also with the retired settings still in settings.json."""
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    config.SETTINGS_FILE.write_text(json.dumps({"sponsorblock_keep": True, "sponsorblock_play": True}))
     opts = downloader._options({})
-    keys = _keys(opts)
-    # yt-dlp's order: extract audio, then cut, then tag (cutting would drop the tags otherwise).
-    assert keys.index("FFmpegExtractAudio") < keys.index("ModifyChapters") < keys.index("FFmpegMetadata")
-    mc = next(p for p in opts["postprocessors"] if p["key"] == "ModifyChapters")
-    assert set(mc["remove_sponsor_segments"]) == {"music_offtopic", "sponsor", "intro", "outro"}
-    pps = dict((w, p) for p, w in downloader._custom_pps(ydl))
-    assert isinstance(pps["after_filter"], downloader._SafeSponsorBlockPP)
-    with yt_dlp.YoutubeDL(opts):
-        pass
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        for pp, when in downloader._custom_pps(ydl):
+            ydl.add_post_processor(pp, when=when)
+        names = {type(p).__name__ for pps in ydl._pps.values() for p in pps}
+    assert "ModifyChapters" not in _keys(opts)
+    assert not [n for n in names if "Sponsor" in n or "ModifyChapters" in n]
 
 
 needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
@@ -184,16 +179,6 @@ def test_square_cover_failure_keeps_original(tmp_path):
     assert pp.run(info) == ([], info)
     assert img.read_bytes() == b"not an image"
     assert sorted(p.name for p in tmp_path.iterdir()) == [img.name]
-
-
-def test_safe_sponsorblock_swallows_api_failure(monkeypatch):
-    pp = downloader._SafeSponsorBlockPP(yt_dlp.YoutubeDL({"quiet": True}), categories=["sponsor"])
-
-    def boom(*a, **k):
-        raise OSError("api down")
-    monkeypatch.setattr(pp, "_get_sponsor_chapters", boom)
-    info = {"extractor_key": "Youtube", "id": "x", "duration": 10}
-    assert pp.run(info) == ([], info)
 
 
 def test_ydl_extra_cannot_clobber_protected_keys(monkeypatch):
@@ -636,3 +621,36 @@ def test_files_already_named_like_temp_parts_are_left_alone(generic_keep):
     assert (music / "Hallelujah.flac.part").read_text() == "someone's half copy"
     assert (music / "Hallelujah.lrc").read_text() == "lyrics for another file" and target.read_text() == "link target"
     assert (music / "Hallelujah [111].flac").read_text() == "flac of mc:111"
+
+
+@needs_ffmpeg
+def test_a_kept_youtube_song_keeps_its_full_length(keep_dir, monkeypatch, tmp_path):
+    """The whole keep pipeline over a local 6 s file posing as a YouTube video whose first 3 s SponsorBlock would call
+    non-music, with the retired settings still on: the saved file is as long as the source, and nothing asked."""
+    src = tmp_path / "source.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", str(src)], check=True)
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    config.SETTINGS_FILE.write_text(json.dumps({"sponsorblock_keep": True, "sponsorblock_play": True}))
+    asked = []
+
+    def segments(self, video_id, service):
+        asked.append(video_id)
+        return [{"segment": [0, 3], "category": "music_offtopic", "actionType": "skip", "videoDuration": 6, "UUID": "u",
+                 "description": ""}]
+    monkeypatch.setattr(SponsorBlockPP, "_get_sponsor_segments", segments)
+
+    class LocalYDL(_RealYDL):
+        def extract_info(self, url, download=True, process=True, **kw):
+            return self.process_ie_result({"id": V1, "title": "Uncut", "duration": 6, "ext": "wav", "vcodec": "none",
+                                           "url": src.as_uri(), "extractor": "youtube", "extractor_key": "Youtube",
+                                           "webpage_url": url}, download=download)
+
+    monkeypatch.setattr(downloader.yt_dlp, "YoutubeDL", LocalYDL)
+    monkeypatch.setattr(config, "YDL_EXTRA", {"enable_file_urls": True})
+    job = downloader._new_job(V1, "Uncut", "Artist")
+    downloader._run_ytdlp(job)
+    assert job["file"] == str(keep_dir / "Uncut.opus")
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", job["file"]],
+                         capture_output=True, text=True, check=True).stdout
+    assert float(out) == pytest.approx(6, abs=0.2)
+    assert asked == []

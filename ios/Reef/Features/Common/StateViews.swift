@@ -23,7 +23,7 @@ struct LoadFailedView: View {
             Text(message)
         } actions: {
             Button("Retry", action: retry)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.reefProminent)
                 .accessibilityIdentifier("state.retry")
         }
     }
@@ -59,7 +59,8 @@ struct LoadFailedRow: View {
             Label(message, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
             Button("Retry", action: retry)
-                .buttonStyle(.bordered)
+                .buttonStyle(.reefQuiet)
+                .controlSize(.small)
         }
     }
 }

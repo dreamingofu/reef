@@ -3,7 +3,6 @@ consumers that read through them (keeps, lyrics sidecar, YouTube Music, default 
 import json
 
 import pytest
-import yt_dlp
 
 import app
 import config
@@ -41,16 +40,31 @@ def test_get_shape(client):
 
 
 def test_env_is_the_default_and_the_file_overrides(monkeypatch, sfile):
-    monkeypatch.setattr(config, "SPONSORBLOCK", True)
-    assert settings.get("sponsorblock_keep") is True
-    settings.update({"sponsorblock_keep": False})
-    assert settings.get("sponsorblock_keep") is False
-    assert json.loads(sfile.read_text()) == {"sponsorblock_keep": False}
-    monkeypatch.setattr(config, "SPONSORBLOCK", False)
-    assert settings.get("sponsorblock_keep") is False
-    settings.update({"sponsorblock_keep": None})  # reset: back to the env value
-    monkeypatch.setattr(config, "SPONSORBLOCK", True)
-    assert settings.get("sponsorblock_keep") is True and json.loads(sfile.read_text()) == {}
+    monkeypatch.setattr(config, "REPLAYGAIN", True)
+    assert settings.get("replaygain") is True
+    settings.update({"replaygain": False})
+    assert settings.get("replaygain") is False
+    assert json.loads(sfile.read_text()) == {"replaygain": False}
+    monkeypatch.setattr(config, "REPLAYGAIN", False)
+    assert settings.get("replaygain") is False
+    settings.update({"replaygain": None})  # reset: back to the env value
+    monkeypatch.setattr(config, "REPLAYGAIN", True)
+    assert settings.get("replaygain") is True and json.loads(sfile.read_text()) == {}
+
+
+def test_retired_sponsorblock_settings_are_gone_and_old_files_still_load(client, sfile, monkeypatch):
+    monkeypatch.setattr(app.log, "recent", lambda: [])
+    sfile.write_text(json.dumps({"sponsorblock_keep": True, "sponsorblock_play": True, "prefer_library": False,
+                                 "keep_lossless": True}))
+    for path in ("/api/settings", "/api/diagnostics"):
+        r = client.get(path)
+        assert r.status_code == 200 and "sponsorblock" not in r.get_data(as_text=True).lower()
+    assert settings.get("prefer_library") is False and settings.get("keep_lossless") is True
+    for key in ("sponsorblock_keep", "sponsorblock_play"):
+        r = client.patch("/api/settings", json={key: True})
+        assert r.status_code == 400 and "unknown setting" in r.get_json()["error"]
+    r = client.patch("/api/settings", json={"replaygain": False})  # the other settings can still be changed
+    assert r.status_code == 200 and r.get_json()["values"]["prefer_library"] is False
 
 
 def test_patch_validates_everything_before_writing(client, sfile):
@@ -92,15 +106,6 @@ def test_bad_values_in_the_file_fall_back_to_the_default(sfile, monkeypatch):
 
 
 # ---------- consumers ----------
-
-def test_keeps_follow_the_settings(monkeypatch):
-    monkeypatch.setattr(config, "SPONSORBLOCK", False)
-    settings.update({"sponsorblock_keep": True})
-    keys = [p["key"] for p in downloader._options({})["postprocessors"]]
-    assert "ModifyChapters" in keys
-    ydl = yt_dlp.YoutubeDL({"quiet": True})
-    assert "after_filter" in [w for _, w in downloader._custom_pps(ydl)]
-
 
 def test_replaygain_setting_skips_loudness(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "REPLAYGAIN", True)

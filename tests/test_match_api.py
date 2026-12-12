@@ -1,4 +1,4 @@
-"""/api/match + "Wrong song?" override, /api/replace (dead-track recovery) and /api/segments (SponsorBlock), offline."""
+"""/api/match + "Wrong song?" override, /api/replace (dead-track recovery), offline."""
 import json
 
 import pytest
@@ -7,8 +7,6 @@ import requests
 import app
 import config
 import history
-import segments
-import settings
 import sources
 import ytmusic
 
@@ -43,10 +41,8 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(ytmusic, "search", search)
     monkeypatch.setattr(sources, "SOURCES", {k: v for k, v in sources.SOURCES.items() if k != "mc"})
     history.HISTORY_FILE.unlink(missing_ok=True)
-    segments.clear()
     yield search
     history.HISTORY_FILE.unlink(missing_ok=True)
-    segments.clear()
 
 
 @pytest.fixture
@@ -186,86 +182,12 @@ def test_replace_updates_an_import_key(client, env):
     assert post(client, "/api/match", {"title": "whatever", "key": "imp:9"}).get_json()["track"]["id"] == "bbbbbbbbbbb"
 
 
-# ---------- SponsorBlock ----------
+# ---------- retired: SponsorBlock segments ----------
 
-class SB:
-    """Fake SponsorBlock session: records the URL + params, answers with `status` / `body`."""
-
-    def __init__(self, status=200, body=None, error=None):
-        self.status, self.body, self.error, self.calls = status, body, error, []
-
-    def get(self, url, params=None, **kw):
-        self.calls.append((url, params))
-        if self.error:
-            raise self.error
-        resp = requests.Response()
-        resp.status_code = self.status
-        resp._content = json.dumps(self.body).encode() if self.body is not None else b"oops"
-        return resp
-
-
-BUCKET = [
-    {"videoID": "zzzzzzzzzzz", "segments": [{"category": "music_offtopic", "actionType": "skip", "segment": [0, 50]}]},
-    {"videoID": "kJQP7kiw5Fk", "segments": [
-        {"category": "music_offtopic", "actionType": "skip", "segment": [249.38, 281.52]},
-        {"category": "music_offtopic", "actionType": "skip", "segment": [0, 21.808434]},
-        {"category": "sponsor", "actionType": "skip", "segment": [30, 40]},
-        {"category": "music_offtopic", "actionType": "mute", "segment": [50, 60]},
-        {"category": "music_offtopic", "actionType": "skip", "segment": [70, 70.5]},  # too short to seek for
-        {"category": "music_offtopic", "actionType": "skip", "segment": "junk"},
-    ]},
-]
-
-
-def test_segments_hash_prefix_and_pick(client, env, monkeypatch):
-    sb = SB(body=BUCKET)
-    monkeypatch.setattr(segments, "_session", sb)
-    r = client.get("/api/segments/kJQP7kiw5Fk")
-    assert r.status_code == 200
-    assert r.get_json() == [{"start": 0.0, "end": 21.808, "category": "music_offtopic"},
-                            {"start": 249.38, "end": 281.52, "category": "music_offtopic"}]
-    url, params = sb.calls[0]
-    assert url == "https://sponsor.ajay.app/api/skipSegments/f1d9"  # sha256("kJQP7kiw5Fk")[:4], never the id
-    assert "kJQP7kiw5Fk" not in url and "kJQP7kiw5Fk" not in json.dumps(params)
-    assert params == {"categories": '["music_offtopic"]', "actionTypes": '["skip"]', "service": "YouTube"}
-    client.get("/api/segments/kJQP7kiw5Fk")
-    assert len(sb.calls) == 1  # cached
-
-
-def test_segments_none_is_cached_errors_briefly(client, env, monkeypatch):
-    sb = SB(status=404)
-    monkeypatch.setattr(segments, "_session", sb)
-    assert client.get("/api/segments/dQw4w9WgXcQ").get_json() == []
-    assert client.get("/api/segments/dQw4w9WgXcQ").get_json() == []
-    assert len(sb.calls) == 1
-    sb2 = SB(body=BUCKET)  # in the bucket answer, but not our video: none
-    monkeypatch.setattr(segments, "_session", sb2)
-    assert client.get("/api/segments/FGBhQbmPwH8").get_json() == []
-
-    clock = [1000.0]
-    monkeypatch.setattr(segments.time, "monotonic", lambda: clock[0])
-    bad = SB(status=503)
-    monkeypatch.setattr(segments, "_session", bad)
-    assert client.get("/api/segments/L93-7vRfxNs").status_code == 502
-    assert client.get("/api/segments/L93-7vRfxNs").status_code == 502
-    assert len(bad.calls) == 1  # negative-cached for ERROR_TTL
-    clock[0] += segments.ERROR_TTL + 1
-    monkeypatch.setattr(segments, "_session", SB(body=BUCKET))
-    assert client.get("/api/segments/L93-7vRfxNs").get_json() == []  # asked again after the short cache
-    for err in (SB(error=requests.Timeout("slow")), SB(status=429), SB(status=200, body=None)):
-        segments.clear()
-        monkeypatch.setattr(segments, "_session", err)
-        assert client.get("/api/segments/L93-7vRfxNs").status_code == 502
-
-
-def test_segments_only_youtube_and_setting(client, env, monkeypatch):
-    sb = SB(body=BUCKET)
-    monkeypatch.setattr(segments, "_session", sb)
-    assert client.get("/api/segments/mc:123").status_code == 404
-    assert client.get("/api/segments/nd:abc").status_code == 404
-    settings.update({"sponsorblock_play": False})
-    assert client.get("/api/segments/kJQP7kiw5Fk").get_json() == []
-    assert sb.calls == []
+def test_segments_route_is_gone(client, env):
+    """Reef never looks up parts to skip: an old cached page asking gets a plain 404 and plays everything."""
+    assert client.get("/api/segments/kJQP7kiw5Fk").status_code == 404
+    assert not [r.rule for r in app.app.url_map.iter_rules() if "segment" in r.rule]
 
 
 def test_replace_never_plays_another_artists_song(client, env):

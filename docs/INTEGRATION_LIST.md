@@ -57,15 +57,8 @@ Flow: `GET lrclib.net/api/get?artist_name&track_name&album_name&duration`, then 
 Source: Mornye `lib/services/ffmpeg_replaygain.dart:33-97`.
 Run `ffmpeg -i f -af ebur128=peak=true:framelog=quiet -f null -` on the finished file, gain = -18 - integrated LUFS, write `R128_TRACK_GAIN` (Opus, Q7.8 integer) or `REPLAYGAIN_TRACK_GAIN`/`_PEAK` with mutagen. Navidrome and Subsonic clients honour it. Fixes loudness jumps between kept tracks and library rips.
 
-### 1.5 SponsorBlock `music_offtopic` removal
-Source: ytdlnis `sponsorblock_settings_values`, Sealplus `DownloadUtil.kt:1294-1296,1349-1364`.
-Cuts non-music intros/outros from music videos when keeping. Tolerate API failure as success (Sealplus does).
-
-```python
-{"key": "SponsorBlock", "categories": ["music_offtopic", "sponsor", "intro", "outro"]},
-{"key": "ModifyChapters", "remove_sponsor_segments": ["music_offtopic", "sponsor", "intro", "outro"], "force_keyframes": True},
-```
-Make it a `reef.env` toggle; default off for safety on live/concert uploads.
+### 1.5 (removed)
+SponsorBlock cuts on keep were added, then removed at the owner's request (2026-12-12); songs kept before that may be cut.
 
 ### 1.6 Filename template + folder layout
 Source: Mornye `core/src/filename/template.rs`, `download_queue_provider_paths.dart:426-488`; ytdlnis default `%(uploader).30B - %(title).170B`.

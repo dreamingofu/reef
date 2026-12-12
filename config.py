@@ -79,8 +79,6 @@ INVIDIOUS_INSTANCES = [u.strip().rstrip("/") for u in os.environ.get("REEF_INVID
 # yt-dlp innertube client(s) used to resolve stream URLs, e.g. "ios" or "android_vr,web_safari".
 # Empty = yt-dlp's own default. Pick with scripts/bench_resolve.py on the phone.
 YT_CLIENT = [c.strip() for c in os.environ.get("REEF_YT_CLIENT", "").split(",") if c.strip()]
-# Cut SponsorBlock segments (non-music, sponsor, intro, outro) out of kept YouTube tracks.
-SPONSORBLOCK = os.environ.get("REEF_SPONSORBLOCK", "0").strip() == "1"
 # LRCLIB lyrics cache. Defaults next to history.json, so a scratch REEF_HISTORY_FILE keeps it out of the repo too.
 LYRICS_FILE = Path(os.environ.get("REEF_LYRICS_FILE") or HISTORY_FILE.with_name("lyrics.json"))
 # Also write synced lyrics as a `<file>.lrc` sidecar next to each kept track (the tag alone is enough for Navidrome).

@@ -197,7 +197,12 @@ final class SpotifyArtworkUITests: XCTestCase {
     private func visibleArea(_ app: XCUIApplication) -> CGRect {
         let window = app.windows.firstMatch.frame
         let bar = app.navigationBars.firstMatch
-        let top = bar.exists ? bar.frame.maxY : window.minY + 60
+        var top = bar.exists ? bar.frame.maxY : window.minY + 60
+        // Search pins its field, source and filter over the results.
+        for id in ["search.field", "search.source", "search.filters"] {
+            let pinned = app.descendants(matching: .any)[id].firstMatch
+            if pinned.exists, pinned.isHittable { top = max(top, pinned.frame.maxY + 8) }
+        }
         let player = app.buttons["miniPlayer.playPause"]
         let bottom = player.exists ? player.frame.minY - 8 : window.maxY - 100
         return CGRect(x: window.minX, y: top, width: window.width, height: max(80, bottom - top))
