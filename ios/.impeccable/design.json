@@ -1,0 +1,305 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T20:42:58Z",
+  "title": "Reef iPhone design system",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Charcoal canvas",
+        "canonical": "#0B0B0D",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242426",
+          "#424245",
+          "#606063",
+          "#838386",
+          "#A4A4A7",
+          "#CACACC",
+          "#EEEEEF"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Matte surface",
+        "canonical": "#1B1B1E",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242427",
+          "#424245",
+          "#606064",
+          "#838387",
+          "#A4A4A8",
+          "#CACACD",
+          "#EEEEEF"
+        ]
+      },
+      "fill": {
+        "role": "neutral",
+        "displayName": "Control fill",
+        "canonical": "#2A2A2E",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242427",
+          "#424246",
+          "#606064",
+          "#838387",
+          "#A4A4A9",
+          "#CACACD",
+          "#EEEEEF"
+        ]
+      },
+      "outline": {
+        "role": "neutral",
+        "displayName": "Separator",
+        "canonical": "#36363B",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#232328",
+          "#424247",
+          "#606065",
+          "#828288",
+          "#A4A4AA",
+          "#CACACE",
+          "#EEEEEF"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Reef red",
+        "canonical": "#FF394F",
+        "tonalRamp": [
+          "#1E0002",
+          "#49030D",
+          "#7E081D",
+          "#B5032B",
+          "#EE2241",
+          "#FE7174",
+          "#FDB5B3",
+          "#FFE8E7"
+        ]
+      },
+      "accent-fill": {
+        "role": "primary",
+        "displayName": "Deep red",
+        "canonical": "#E0253C",
+        "tonalRamp": [
+          "#1E0002",
+          "#4A010B",
+          "#80041A",
+          "#B40C29",
+          "#E93043",
+          "#FD7273",
+          "#FEB4B1",
+          "#FEE9E7"
+        ]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#242424",
+          "#424242",
+          "#606060",
+          "#838383",
+          "#A4A4A4",
+          "#CACACA",
+          "#EEEEEE"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Secondary text",
+        "canonical": "#B3B3B8",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242427",
+          "#424246",
+          "#606064",
+          "#838387",
+          "#A4A4A9",
+          "#CACACD",
+          "#EEEEEF"
+        ]
+      },
+      "prompt": {
+        "role": "neutral",
+        "displayName": "Field prompt",
+        "canonical": "#B8B8BE",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242328",
+          "#424247",
+          "#606065",
+          "#828288",
+          "#A4A4AA",
+          "#CACACE",
+          "#EEEEEF"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Queue sheet",
+        "canonical": "#1F1F22",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242427",
+          "#424245",
+          "#606064",
+          "#838386",
+          "#A4A4A8",
+          "#CACACD",
+          "#EEEEEF"
+        ]
+      },
+      "chip-edge": {
+        "role": "neutral",
+        "displayName": "Filter border",
+        "canonical": "#4A4A50",
+        "tonalRamp": [
+          "#0B0B0E",
+          "#232328",
+          "#424248",
+          "#606066",
+          "#828289",
+          "#A4A4AB",
+          "#CACACE",
+          "#EEEEF0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "destination": {
+        "displayName": "Destination label",
+        "purpose": "Labels below the four symbols in the bottom strip."
+      },
+      "initial": {
+        "displayName": "Reef initial",
+        "purpose": "R on the Settings button at the top of each root page."
+      }
+    },
+    "shadows": [
+      {
+        "name": "album-cover",
+        "value": "0 8px 16px rgba(0,0,0,0.35)",
+        "purpose": "Centered album artwork."
+      },
+      {
+        "name": "browse-tile",
+        "value": "0 2px 4px rgba(0,0,0,0.3)",
+        "purpose": "Angled artwork on category tiles."
+      }
+    ],
+    "motion": [
+      {
+        "name": "search",
+        "value": "200ms ease-out",
+        "purpose": "Open and close Search. Skip with Reduce Motion."
+      },
+      {
+        "name": "lyrics-follow",
+        "value": "300ms ease-in-out",
+        "purpose": "Center the current timed line. Skip with Reduce Motion."
+      },
+      {
+        "name": "artwork-tint",
+        "value": "350ms ease-out",
+        "purpose": "Transition to the displayed artwork color. Skip with Reduce Motion."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action with a text label.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\">Retry</button>",
+      "css": ".ds-button-primary{border:0;border-radius:999px;background:#E0253C;color:white;font:600 17px system-ui;padding:12px 24px;min-height:44px} .ds-button-primary:hover{filter:brightness(1.1)} .ds-button-primary:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-button-primary:active{opacity:.7} .ds-button-primary:disabled{opacity:.4}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Retry a failed section while other rows remain available.",
+      "html": "<button type=\"button\" class=\"ds-button-quiet\"><span>Retry</span></button>",
+      "css": ".ds-button-quiet{border:0;background:none;color:white;font:700 13px system-ui;padding:0;min-height:44px} .ds-button-quiet span{display:flex;align-items:center;min-height:32px;box-sizing:border-box;border-radius:999px;background:#2A2A2E;padding:6px 16px} .ds-button-quiet:hover{filter:brightness(1.1)} .ds-button-quiet:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-button-quiet:active{opacity:.7} .ds-button-quiet:disabled{opacity:.4}"
+    },
+    {
+      "name": "Filter",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Narrow the visible collection.",
+      "html": "<button class=\"ds-chip\" type=\"button\" aria-pressed=\"false\"><span>Songs</span></button>",
+      "css": ".ds-chip{background:none;min-height:44px;padding:0;border:0;color:white;font:500 13px system-ui} .ds-chip span{display:flex;align-items:center;box-sizing:border-box;min-height:32px;padding:0 14px;border-radius:999px;background:#1B1B1E;border:1px solid #4A4A50} .ds-chip:hover{filter:brightness(1.1)} .ds-chip:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-chip:active{opacity:.7} .ds-chip:disabled{opacity:.4}"
+    },
+    {
+      "name": "Selected filter",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "Show the active category.",
+      "html": "<button class=\"ds-chip-selected\" type=\"button\" aria-pressed=\"true\"><span>All</span></button>",
+      "css": ".ds-chip-selected{background:none;min-height:44px;padding:0;border:0;color:white;font:600 13px system-ui} .ds-chip-selected span{display:flex;align-items:center;box-sizing:border-box;min-height:32px;padding:0 14px;border-radius:999px;background:#E0253C;border:1px solid transparent} .ds-chip-selected:hover{filter:brightness(1.1)} .ds-chip-selected:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-chip-selected:active{opacity:.7} .ds-chip-selected:disabled{opacity:.4}"
+    },
+    {
+      "name": "Discovery field",
+      "kind": "input",
+      "refersTo": "search-discovery",
+      "description": "The white discovery field turns dark as Search opens.",
+      "html": "<label class=\"ds-search-discovery\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M17 17L22 22M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10Z\"/></svg><input type=\"search\" placeholder=\"Songs, artists, lyrics or a link\" aria-label=\"Search\"></label>",
+      "css": ".ds-search-discovery{display:flex;align-items:center;gap:8px;padding:0 12px;min-height:48px;background:white;color:black;border-radius:6px} .ds-search-discovery input{flex:1;min-width:0;border:0;background:none;color:inherit;font:16px system-ui} .ds-search-discovery input::placeholder{color:#404040} .ds-search-discovery:focus-within{background:#2A2A2E;color:white} .ds-search-discovery:focus-within input::placeholder{color:#B8B8BE} .ds-search-discovery input:hover{filter:brightness(1.1)} .ds-search-discovery input:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-search-discovery input:active{opacity:.7} .ds-search-discovery input:disabled{opacity:.4}"
+    },
+    {
+      "name": "Bottom navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Three destinations and a Create action. Settings opens from the Reef initial.",
+      "html": "<nav class=\"ds-navigation\" aria-label=\"Destinations\"><button type=\"button\" aria-current=\"page\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M2 11L12 2 22 11M5 9V22H10V14H14V22H19V9\"/></svg>Home</button><button type=\"button\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M17 17L22 22M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10Z\"/></svg>Search</button><button type=\"button\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M3 4V20M8 4V20M13 5L19 20\"/></svg>Your Library</button><button type=\"button\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M12 3V21M3 12H21\"/></svg>Create</button></nav>",
+      "css": ".ds-navigation{display:flex;background:#0B0B0D;padding:4px} .ds-navigation button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;padding:0;border:0;background:none;color:#B3B3B8;font:11px system-ui} .ds-navigation [aria-current]{color:white} .ds-navigation button:hover{filter:brightness(1.1)} .ds-navigation button:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-navigation button:active{opacity:.7} .ds-navigation button:disabled{opacity:.4}"
+    },
+    {
+      "name": "Reef initial",
+      "kind": "button",
+      "refersTo": "settings-initial",
+      "description": "Open Settings from Home, Search or Your Library.",
+      "html": "<button class=\"ds-settings-initial\" type=\"button\" aria-label=\"Settings\"><span>R</span></button>",
+      "css": ".ds-settings-initial{padding:6px;border:0;background:none} .ds-settings-initial span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#FF394F;color:white;font:700 16px system-ui} .ds-settings-initial:hover{filter:brightness(1.1)} .ds-settings-initial:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-settings-initial:active{opacity:.7} .ds-settings-initial:disabled{opacity:.4}"
+    },
+    {
+      "name": "Page Play",
+      "kind": "button",
+      "refersTo": "page-play",
+      "description": "Start the songs on a detail page.",
+      "html": "<button class=\"ds-page-play\" type=\"button\" aria-label=\"Play\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M6 4L20 12 6 20Z\"/></svg></button>",
+      "css": ".ds-page-play{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:#FF394F;color:white} .ds-page-play:hover{filter:brightness(1.1)} .ds-page-play:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-page-play:active{opacity:.7} .ds-page-play:disabled{opacity:.4}"
+    },
+    {
+      "name": "Mini player",
+      "kind": "custom",
+      "refersTo": "mini-player",
+      "description": "Current track and actions above navigation, shown with a sample cover tint.",
+      "html": "<div class=\"ds-mini-player\"><button type=\"button\" aria-label=\"Open Now Playing\"><span aria-hidden=\"true\"></span><strong>Fixture Tide<small>Fixture Band</small></strong></button><button type=\"button\" aria-label=\"AirPlay\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M3 16H2V4H22V16H21M6 21L12 14 18 21Z\"/></svg></button><button type=\"button\" aria-label=\"Like\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z\"/></svg></button><button type=\"button\" aria-label=\"Play\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M6 4L20 12 6 20Z\"/></svg></button></div>",
+      "css": ".ds-mini-player{position:relative;display:flex;align-items:center;background:#503A4F;color:white;border-radius:6px;height:56px;padding:0 4px 0 8px;margin:0 8px} .ds-mini-player button{border:0;background:none;color:inherit;font:13px system-ui;display:flex;justify-content:center;align-items:center;padding:0;min-width:44px;min-height:44px} .ds-mini-player button:first-child{flex:1;justify-content:start;gap:10px;text-align:left} .ds-mini-player span{width:40px;height:40px;border-radius:4px;background:radial-gradient(circle,#F0DDE6 31%,transparent 32%),linear-gradient(#8E6C8A 62%,#3C2A46 62%)} .ds-mini-player small{display:block;opacity:.75;font:13px system-ui} .ds-mini-player:after{content:\"\";position:absolute;bottom:0;left:8px;right:8px;height:2px;background:linear-gradient(90deg,white 35%,#ffffff4d 35%)} .ds-mini-player button:hover{filter:brightness(1.1)} .ds-mini-player button:focus-visible{outline:2px solid #FF7384;outline-offset:2px} .ds-mini-player button:active{opacity:.7} .ds-mini-player button:disabled{opacity:.4}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Familiar Shelves",
+    "overview": "Reef opens on music. Listeners can filter Home shelves, search across sources, and manage saved music while the current song stays within reach. The native iOS 26 app uses dark appearance throughout, including sheets and alerts.",
+    "keyCharacteristics": [
+      "Charcoal surfaces, white type, and Reef red for actions and selection.",
+      "Square covers, round artist portraits, and compact captions.",
+      "A cover-tinted mini player above flat, labeled navigation."
+    ],
+    "rules": [],
+    "dos": [
+      "Do keep playback available across tabs and preserve listening position when sheets close.",
+      "Do name the active source and distinguish likes, queue entries, and downloads to Android."
+    ],
+    "donts": [
+      "Don't start a second artwork request to tint a surface.",
+      "Don't retry an uncertain playlist creation automatically."
+    ]
+  }
+}
