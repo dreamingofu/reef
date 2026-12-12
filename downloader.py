@@ -877,8 +877,9 @@ def _run(job):
 # the moved file the one checked, remove the history entry, check again and unlink. A crash between the steps leaves a
 # journal entry: `recover_deletes` (at start-up) restores that file when its entry is still in history and removes it
 # when it isn't. Nothing else is ever touched: a file is only renamed back or removed when the journal names it and it
-# is still the very file (device and inode) that was moved. Only the sidecar's unlink, last, may fail without undoing
-# the delete: it gets its name back and the answer warns.
+# is still the very file (device, inode, size and modification time) that was moved; an entry that doesn't say all four
+# is left for a person, with its file. Only the sidecar's unlink, last, may fail without undoing the delete: it gets its
+# name back and the answer warns.
 
 QUARANTINE_PREFIX = ".reef-delete-"
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -958,6 +959,12 @@ def _identity(st):
     return st.st_dev, st.st_ino
 
 
+def _moved_identity(st):
+    """What a moved file must still match before it is removed. Its inode isn't enough: Linux may give the same one to
+    a file that replaced it. (Not ctime: the move itself changes that.)"""
+    return *_identity(st), st.st_size, st.st_mtime_ns
+
+
 def _regular(fd, name):
     """lstat of `name` in folder `fd` when it is a regular file, else None (gone); DeleteRefused for anything else."""
     try:
@@ -990,7 +997,7 @@ def _is_moved(fd, quarantine, ident):
         st = os.stat(quarantine, dir_fd=fd, follow_symlinks=False)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and _identity(st) == ident
+    return stat.S_ISREG(st.st_mode) and _moved_identity(st) == ident
 
 
 def _journal_set(token, value):
@@ -1104,7 +1111,8 @@ def _delete_locked(entry, kid, ids, raw, others, fd, parts, name):
         quarantine = QUARANTINE_PREFIX + token
         try:
             _journal_set(token, {"parts": parts, "name": original, "quarantine": quarantine, "id": kid,
-                                 "dev": st.st_dev, "ino": st.st_ino})
+                                 "dev": st.st_dev, "ino": st.st_ino, "size": st.st_size,
+                                 "mtime_ns": st.st_mtime_ns})
         except Exception as e:
             logger.warning(f"delete-kept id={kid} step=journal error={type(e).__name__}")
             if not _put_back(fd, moved):
@@ -1121,9 +1129,9 @@ def _delete_locked(entry, kid, ids, raw, others, fd, parts, name):
                 raise DeleteRefused("partial", 500, _PARTIAL)
             raise DeleteRefused("io_error", 500, "Reef couldn't delete this song's file on the server. Nothing "
                                                  "was deleted.")
-        moved.append((original, quarantine, _identity(st), token))
+        moved.append((original, quarantine, _moved_identity(st), token))
         # The moved file must be the one checked, in the folder that is still the one under DOWNLOAD_DIR.
-        if not _is_moved(fd, quarantine, _identity(st)) or not _same_folder(fd, parts):
+        if not _is_moved(fd, quarantine, _moved_identity(st)) or not _same_folder(fd, parts):
             logger.warning(f"delete-kept id={kid} step=verify file={original} result=changed")
             if not _put_back(fd, moved):
                 raise DeleteRefused("partial", 500, _PARTIAL)
@@ -1211,7 +1219,7 @@ def recover_deletes():
         for token, item in doc.items():
             try:
                 parts, name, quarantine = list(item["parts"]), item["name"], item["quarantine"]
-                ident = (int(item["dev"]), int(item["ino"]))
+                ident = tuple(int(item[k]) for k in ("dev", "ino", "size", "mtime_ns"))
                 if (quarantine != QUARANTINE_PREFIX + token or "/" in name or name in ("", ".", "..")
                         or any(not isinstance(p, str) or p in ("", ".", "..") or "/" in p for p in parts)):
                     raise ValueError("not a journal entry Reef wrote")

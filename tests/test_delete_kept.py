@@ -583,6 +583,56 @@ def test_recovery_leaves_a_file_that_is_not_the_moved_one(root, monkeypatch):
     assert not f.exists()
 
 
+# Linux may give a replacement the freed inode of the file it replaced. Writing over the file does the same on every
+# filesystem: device and inode stay, so only the size or the modification time tells the two apart.
+REUSED = pytest.mark.parametrize("content, mtime_change", [(b"other", 1_000_000), (b"longer audio", 0)],
+                                 ids=["same size, another mtime", "another size, same mtime"])
+
+
+def replace_reusing_inode(path, content, mtime_change):
+    before = path.stat()
+    path.write_bytes(content)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + mtime_change))
+    after = path.stat()
+    assert (after.st_dev, after.st_ino) == (before.st_dev, before.st_ino)
+    assert (after.st_size == before.st_size) == (len(content) == len(b"audio"))
+    assert (after.st_mtime_ns == before.st_mtime_ns) == (mtime_change == 0)
+
+
+def crash_before_the_record_goes(root, monkeypatch):
+    """A delete that died with its file moved: (the file's name, its hidden name, its journal token)."""
+    f = kept(root)
+    with monkeypatch.context() as m:
+        crash_at(m, history, "remove")
+        with pytest.raises(Crash):
+            downloader.delete_kept(VID)
+    (token, item), = journal().items()
+    return f, root / item["quarantine"], token
+
+
+@REUSED
+def test_recovery_leaves_a_replacement_that_reused_the_inode(root, monkeypatch, content, mtime_change):
+    f, moved, _ = crash_before_the_record_goes(root, monkeypatch)
+    history.remove(VID)
+    replace_reusing_inode(moved, content, mtime_change)
+    downloader.recover_deletes()
+    assert moved.read_bytes() == content and not f.exists()
+
+
+@pytest.mark.parametrize("record_stayed", [True, False])
+@pytest.mark.parametrize("absent", [("size", "mtime_ns"), ("size",), ("mtime_ns",)])
+def test_recovery_leaves_a_journal_entry_that_cannot_prove_the_file(root, monkeypatch, record_stayed, absent):
+    """An entry from before size and mtime were noted: the file and the entry stay as they are, for a person."""
+    f, moved, token = crash_before_the_record_goes(root, monkeypatch)
+    if not record_stayed:
+        history.remove(VID)
+    entry = {k: v for k, v in journal()[token].items() if k not in absent}
+    downloader._journal_set(token, entry)
+    downloader.recover_deletes()
+    assert moved.read_bytes() == b"audio" and not f.exists()
+    assert journal() == {token: entry}
+
+
 # ---------- races: the folder or the owners change while it runs ----------
 
 def test_a_folder_swapped_for_a_link_mid_delete_never_reaches_outside(client, root, tmp_path, monkeypatch):
@@ -628,6 +678,26 @@ def test_a_file_swapped_after_the_check_is_put_back_not_deleted(client, root, tm
     monkeypatch.setattr(os, "rename", real)
     assert_refused(resp, 409, "changed", tmp_path)
     assert f.read_bytes() == b"a different file under the same name" and history.get(VID)
+
+
+@REUSED
+def test_a_swap_that_reused_the_inode_is_put_back_not_deleted(client, root, tmp_path, monkeypatch, content,
+                                                              mtime_change):
+    f = kept(root)
+    real = os.rename
+    swapped = []
+
+    def swap_then_rename(src, dst, *a, **k):
+        if not swapped and Path(str(src)).name == f.name:
+            swapped.append(1)
+            replace_reusing_inode(f, content, mtime_change)
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(os, "rename", swap_then_rename)
+    resp = client.delete(f"/api/history/{VID}")
+    monkeypatch.setattr(os, "rename", real)
+    assert_refused(resp, 409, "changed", tmp_path)
+    assert f.read_bytes() == content and history.get(VID) and journal() == {}
 
 
 def test_a_concurrent_history_writer_waits_for_the_delete(client, root, monkeypatch):
