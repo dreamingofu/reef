@@ -55,7 +55,7 @@ struct HomeView: View {
                 .id("home.top")
                 .padding(.top, ReefTheme.Gap.sm)
                 .padding(.bottom, ReefTheme.Gap.lg)
-                // Home shows Spotify art without the Spotify mark beside it (VoiceOver and the menus still say it).
+                // Home shows Spotify art without the Spotify mark beside it (the menus still open it there).
                 .environment(\.showsSpotifyGlyph, false)
             }
             .scrollIndicators(.hidden)

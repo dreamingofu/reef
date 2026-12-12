@@ -1,5 +1,12 @@
 # Reef — handoff notes (resume on another machine)
 
+## Spotify artwork caption removed · 2026-12-12
+
+- Owner: "remove Artwork from Spotify universally, it should never say this". On `dreamingofu/UI/UX` from `0765f14`, Task `task_b4554c46160d` / Dispatch `ctx_b8814e879370`. Local commit only: no push, install or device work.
+- Gone: the caption row (mark, words, arrow and its space) under the player's cover and in album, artist and playlist headers, the context menu's heading, and the VoiceOver value on rows, cards, tiles, the queue and the mini player. Covers, matching and loading are unchanged. So are the small Spotify mark beside rows, the source labels ("Spotify · Matched audio") and the plain "Open in Spotify" menu item. Its VoiceOver action now has that name too. See `ios/ARTWORK.md`. Earlier entries below that mention attribution describe the app before this.
+- Tests tell Spotify art by its colour and check that no label or value on screen says the phrase, the open menu included. They failed first in 11 places on the old app (`red.xcresult`).
+- Checks on iPhone 17 (`A2C29F3F-589B-45A3-AFD8-090B5AA49241`, iOS 26.5, standard text): `SpotifyArtworkUITests` (3) and `SearchExperienceUITests/testHomeShowsSpotifyArtWithoutTheSpotifyMark` passed. Results and captures in `/tmp/reef-spotify-caption/`, `final.xcresult` and `final-shots/`. `ReefTests` and the other UI suites were not run.
+
 ## Native iPhone music layouts · 2026-12-12
 
 - Owner chose “Match Spotify’s layout, keep Reef red” for all ten native screens. Pages UI supervised and accepted the update on `dreamingofu/UI/UX`, based on main `361e9de`. In Run `run_99d9fddda1e9`, Claude (`term_92be7bb2-9a0d-4e5e-bfe2-4921e487cc63`) implemented the layouts in `ctx_48e5ea4e9442` and the review fixes in `ctx_f5b2d18d13ac`. The writer released the worktree and simulator.

@@ -129,13 +129,11 @@ private struct ArtistHeader: View {
     let artist: ArtistPage
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 46
-    @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
             ZStack(alignment: .bottomLeading) {
-                ArtworkView(url: artist.thumb, identity: .artist(artist.name), artist: .page(artist), cornerRadius: 0,
-                            provenance: $artworkMatch)
+                ArtworkView(url: artist.thumb, identity: .artist(artist.name), artist: .page(artist), cornerRadius: 0)
                     .aspectRatio(contentMode: .fill)
                     .containerRelativeFrame(.horizontal)
                     .frame(height: 350, alignment: .top)
@@ -157,10 +155,6 @@ private struct ArtistHeader: View {
             }
             .frame(height: 350)
             VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
-                if let artworkMatch {
-                    SpotifyArtworkLink(match: artworkMatch)
-                        .padding(.vertical, -ReefTheme.Gap.sm)
-                }
                 if let description = artist.description, !description.isEmpty {
                     Text(description)
                         .font(.footnote)

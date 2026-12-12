@@ -156,12 +156,12 @@ none); the app only asks, checks the answer and fetches the image like any other
   off, server changed, no match any more). The image goes through `ArtworkLoader` (same memory/disk budgets, no-store,
   size steps). The lock screen follows the same choice: `NowPlayingSnapshot.artworkIdentity`, and `SystemNowPlaying`
   republishes when the resolver's epoch moves.
-- **Attribution**: nothing is drawn on Spotify art. Album/artist pages and Now Playing show a 44 pt "Artwork from
-  Spotify" link under the art to the matched entity (and Now Playing drops its fade and title overlap while Spotify
-  art shows). Rows, cards, the mini player and the queue show the Spotify mark (`source-logo-sp`) beside their text,
-  add "Artwork from Spotify" to their VoiceOver value with an "Open artwork in Spotify" action, and an "Artwork from
-  Spotify › Open in Spotify" context-menu item. Library song tiles move their play mark and menu off the art while it
-  is Spotify's. Nothing says the audio comes from Spotify; the matched-audio line is unchanged.
+- **No caption**: no words say where the art came from, on screen or to VoiceOver (the owner's decision, 2026-12-12).
+  Pages and Now Playing lay out the same whichever art shows. Nothing is drawn on Spotify art. Rows, cards, the mini
+  player and the queue show the Spotify mark (`source-logo-sp`) beside their text, except in Home's own content, and
+  offer a plain "Open in Spotify" item in their context menu and as a VoiceOver action; Now Playing has it in its menu.
+  Library song tiles move their play mark and menu off the art while it is Spotify's. Nothing says the audio comes from
+  Spotify; the matched-audio line is unchanged.
 
 `ReefTests/SpotifyArtworkTests.swift` covers the request and strict answer, each status and 503 reason, identity
 rules and length limits, the resolver (sharing, kept answers and their lifetimes, the 2/64 bounds, busy not discarding a concurrent
@@ -171,4 +171,5 @@ replacing Spotify art, art arriving after Spotify stopped counting, a replaced r
 fresh show after an `off` pause, no image request once the server / Spotify / task moved on during the lookup, an
 already-cancelled show, the lock screen).
 `ReefUITests/SpotifyArtworkUITests.swift` runs the fixture app with `-ReefUITestSpotifyArtwork`
-(`SpotifyArtworkFixtureTransport`, distinct image colours) and without it (no route: every cover stays).
+(`SpotifyArtworkFixtureTransport`, distinct image colours) and without it (no route: every cover stays). It tells the art
+by its colour, and checks that nothing on those screens, menu included, says "Artwork from Spotify".

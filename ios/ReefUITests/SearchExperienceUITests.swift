@@ -200,18 +200,17 @@ final class SearchExperienceUITests: XCTestCase {
         reveal(card, in: app)
         // Its first view got the server's cover, and that is never swapped while it shows.
         RunLoop.current.run(until: .now.addingTimeInterval(2))
-        XCTAssertNotEqual(card.value as? String, "Artwork from Spotify")
         XCTAssertEqual(color(at: CGPoint(x: card.frame.midX, y: card.frame.minY + 40)), .other)
         // Scrolled away and back, the card has Spotify's art.
         for _ in 0..<4 { app.swipeUp(velocity: .fast) }
         for _ in 0..<5 { app.swipeDown(velocity: .fast) }
         reveal(card, in: app)
-        // The art is Spotify's, and VoiceOver still says so.
-        waitUntil { (card.value as? String) == "Artwork from Spotify" }
+        // The art is Spotify's, and nothing says so, VoiceOver included.
         waitUntil { self.color(at: CGPoint(x: card.frame.midX, y: card.frame.minY + 40)) == .crimson }
         let text = CGRect(x: card.frame.minX, y: card.frame.minY + card.frame.width,
                           width: card.frame.width, height: card.frame.maxY - card.frame.minY - card.frame.width)
         XCTAssertFalse(containsSpotifyGreen(text), "no Spotify mark under Home's card")
+        assertNoArtworkCaption(app)
         attach("home-no-spotify-mark")
 
         // Elsewhere the mark is unchanged: Search's row carries it beside the same art.
@@ -224,22 +223,32 @@ final class SearchExperienceUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         // On a compact phone the source strip and Top Result push the row below the fold.
         reveal(row, in: app)
-        waitUntil { (row.value as? String) == "Artwork from Spotify" }
+        waitUntil { self.color(at: CGPoint(x: row.frame.minX + 16, y: row.frame.midY)) == .crimson }
         let rowText = CGRect(x: row.frame.minX + 64, y: row.frame.minY, width: row.frame.width - 64,
                              height: row.frame.height)
         waitUntil { self.containsSpotifyGreen(rowText) }
+        assertNoArtworkCaption(app)
         row.tap()
 
-        // Playing it: the mini player carries Spotify's art and says so, on Home too.
+        // Playing it: the mini player carries Spotify's art, on Home too.
         app.buttons["tab.home"].tap()
         let title = app.staticTexts["miniPlayer.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        let current = app.buttons.containing(.staticText, identifier: "miniPlayer.title").firstMatch
-        waitUntil { (current.value as? String) == "Artwork from Spotify" }
+        let playPause = app.buttons["miniPlayer.playPause"]
+        waitUntil { self.color(at: CGPoint(x: title.frame.minX - 30, y: playPause.frame.midY)) == .crimson }
+        assertNoArtworkCaption(app)
         attach("home-playing-spotify-art")
     }
 
     // MARK: - Helpers
+
+    /// Nothing on screen says where the artwork came from, in words or to VoiceOver.
+    @MainActor
+    private func assertNoArtworkCaption(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let says = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@",
+                               "artwork from spotify", "artwork from spotify")
+        XCTAssertEqual(app.descendants(matching: .any).matching(says).count, 0, file: file, line: line)
+    }
 
     private enum Hue {
         case crimson, other

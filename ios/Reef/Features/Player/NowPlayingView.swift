@@ -30,12 +30,6 @@ struct NowPlayingView: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
                     VStack(spacing: ReefTheme.Gap.sm) {
-                        if let artworkMatch {
-                            SpotifyArtworkLink(match: artworkMatch)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, -ReefTheme.Gap.xl)
-                                .padding(.bottom, -ReefTheme.Gap.sm)
-                        }
                         details
                         PlaybackTimeline()
                         TransportControls()

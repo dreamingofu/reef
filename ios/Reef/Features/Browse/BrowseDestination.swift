@@ -179,8 +179,8 @@ struct PageMenu<Content: View>: View {
 }
 
 /// The header of a list of songs: a playlist's cover beside its name, an album's centred over it, or a collection's mark.
-/// Then its details and what its songs can do. With an `identity` the art may be Spotify's, and then a link under it says
-/// so. Long names wrap.
+/// Then its details and what its songs can do. With an `identity` the art may be Spotify's.
+/// Long names wrap.
 struct PageHeader<Utilities: View>: View {
     enum Art {
         case cover(URL?, identity: ArtworkIdentity? = nil)
@@ -202,30 +202,20 @@ struct PageHeader<Utilities: View>: View {
     @ViewBuilder let utilities: () -> Utilities
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openRoute) private var openRoute
-    @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
             if isCentered || typeSize.isAccessibilitySize {
-                VStack(spacing: 0) {
-                    picture
-                        .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.56, PageArt.maxSide) }
-                        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-                    if let artworkMatch {
-                        SpotifyArtworkLink(match: artworkMatch)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+                picture
+                    .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.56, PageArt.maxSide) }
+                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                    .frame(maxWidth: .infinity)
                 words
             } else {
                 HStack(spacing: ReefTheme.Gap.lg) {
                     picture
                         .containerRelativeFrame(.horizontal) { width, _ in min(max(width * 0.29, 96), 132) }
                     words
-                }
-                if let artworkMatch {
-                    SpotifyArtworkLink(match: artworkMatch)
-                        .padding(.vertical, -ReefTheme.Gap.sm)
                 }
             }
             if detail?.isEmpty == false || downloadKey != nil {
@@ -253,8 +243,7 @@ struct PageHeader<Utilities: View>: View {
     private var picture: some View {
         switch art {
         case .cover(let url, let identity):
-            ArtworkView(url: url, identity: identity, cornerRadius: ReefTheme.Radius.cover, provenance: $artworkMatch,
-                        tint: tint)
+            ArtworkView(url: url, identity: identity, cornerRadius: ReefTheme.Radius.cover, tint: tint)
         case .collection(let kind):
             CollectionArt(kind: kind)
         }

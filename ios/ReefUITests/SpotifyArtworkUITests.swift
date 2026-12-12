@@ -2,8 +2,8 @@ import XCTest
 
 /// Spotify artwork in the fixture app. With `-ReefUITestSpotifyArtwork` the fixture answers lookups and serves
 /// Spotify images in colours no fixture cover has (crimson songs, blue albums, orange artists), so the pixels say
-/// which art shows: search rows and cards, album pages, the mini player and Now Playing take Spotify art with an honest
-/// attribution, while a miss or an image that doesn't decode keeps the server's cover, and an artist known by page id
+/// which art shows: search rows and cards, album pages, the mini player and Now Playing take Spotify art without a word
+/// about where it came from (only their menus open the match in Spotify), while a miss or an image that doesn't decode keeps the server's cover, and an artist known by page id
 /// keeps the server's own photo (a name alone never replaces it). Without the
 /// flag the fixture server has no such route (a server from before it): every cover stays as it was.
 final class SpotifyArtworkUITests: XCTestCase {
@@ -16,50 +16,47 @@ final class SpotifyArtworkUITests: XCTestCase {
     }
 
     @MainActor
-    func testSpotifyArtShowsWithItsAttributionAndTheCoverStaysOtherwise() throws {
+    func testSpotifyArtShowsWithoutACaptionAndTheCoverStaysOtherwise() throws {
         let app = launch(spotify: true)
         app.buttons["tab.search"].tap()
         search(app, "fixture")
 
-        // A match: Spotify's image, said in the row's VoiceOver value.
+        // A match: Spotify's image.
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
-        waitUntil { (tide.value as? String) == "Artwork from Spotify" }
         waitUntil { self.leadingArt(of: tide) == .crimson }
         // No confident match, and a match whose image doesn't decode: the server's cover.
         for id in ["fixAAAAAAA2", "fixAAAAAAA3"] {
             let row = app.buttons["track.\(id)"].firstMatch
             revealAbovePlayer(row, in: app)
-            XCTAssertNotEqual(row.value as? String, "Artwork from Spotify", id)
             XCTAssertEqual(leadingArt(of: row), .other, id)
         }
         let artistRow = app.buttons["card.UCfixtureartist000000001"].firstMatch
         revealAbovePlayer(artistRow, in: app)
         // The photo that came with the artist's id, not Spotify's portrait of the same name.
         XCTAssertEqual(leadingArt(of: artistRow), .other)
-        XCTAssertNotEqual(artistRow.value as? String, "Artwork from Spotify")
         let albumRow = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(albumRow, in: app)
         waitUntil { self.leadingArt(of: albumRow) == .blue }
+        assertNoArtworkCaption(app)
         attach(app, "search")
 
-        // The album page: Spotify's cover with the link under it (not on it), a full tap target.
+        // The album page: Spotify's cover, and the name right under it (12 points), no row between them.
         albumRow.tap()
-        XCTAssertTrue(app.staticTexts["page.title"].waitForExistence(timeout: 10))
-        let link = app.descendants(matching: .any)["artwork.spotifyLink"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 10))
-        XCTAssertEqual(link.label, "Artwork from Spotify")
-        // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
-        XCTAssertGreaterThanOrEqual(link.frame.height, 44 - 0.001)
-        XCTAssertEqual(hue(atScreen: CGPoint(x: link.frame.midX, y: link.frame.minY - 60), in: app), .blue)
+        let albumTitle = app.staticTexts["page.title"]
+        XCTAssertTrue(albumTitle.waitForExistence(timeout: 10))
+        let middle = app.windows.firstMatch.frame.midX
+        waitUntil { self.hue(atScreen: CGPoint(x: middle, y: albumTitle.frame.minY - 120), in: app) == .blue }
+        XCTAssertEqual(hue(atScreen: CGPoint(x: middle, y: albumTitle.frame.minY - 26), in: app), .blue)
+        assertNoArtworkCaption(app)
         attach(app, "album")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // The artist page: the same photo, credited to nobody else.
+        // The artist page: the same photo.
         artistRow.tap()
         XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
         RunLoop.current.run(until: .now.addingTimeInterval(1))
-        XCTAssertFalse(app.descendants(matching: .any)["artwork.spotifyLink"].exists)
+        assertNoArtworkCaption(app)
         let name = app.staticTexts["page.title"].frame
         // The portrait fills the width behind the name.
         XCTAssertEqual(hue(atScreen: CGPoint(x: name.midX, y: name.minY - 60), in: app), .other)
@@ -75,17 +72,36 @@ final class SpotifyArtworkUITests: XCTestCase {
         let playPause = app.buttons["miniPlayer.playPause"]
         // The mini player's art sits just before its title.
         waitUntil { self.hue(atScreen: CGPoint(x: title.frame.minX - 30, y: playPause.frame.midY), in: app) == .crimson }
+        assertNoArtworkCaption(app)
         attach(app, "mini player")
         title.tap()
         XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["nowPlaying.title"].label, "Fixture Tide")
-        let playerLink = app.descendants(matching: .any)["artwork.spotifyLink"].firstMatch
-        XCTAssertTrue(playerLink.waitForExistence(timeout: 10))
-        XCTAssertEqual(hue(atScreen: CGPoint(x: playerLink.frame.midX, y: playerLink.frame.minY - 60), in: app),
-                       .crimson)
+        // The cover sits as close over the song's name as any other cover does (37 points here: the cover is centred in
+        // what the controls leave). A row between them would push it up out of the second sample.
+        let playing = app.staticTexts["nowPlaying.title"]
+        waitUntil { self.hue(atScreen: CGPoint(x: middle, y: playing.frame.minY - 150), in: app) == .crimson }
+        XCTAssertEqual(hue(atScreen: CGPoint(x: middle, y: playing.frame.minY - 42), in: app), .crimson)
+        assertNoArtworkCaption(app)
         // A YouTube song is still a YouTube song: no catalog "matched audio" line appears because of Spotify art.
         XCTAssertFalse(app.descendants(matching: .any)["nowPlaying.matchedAudio"].exists)
         attach(app, "now playing")
+    }
+
+    /// The menu of a song with Spotify's art still opens the match there, as a plain item under no heading.
+    @MainActor
+    func testTheMenuOpensTheMatchInSpotifyWithoutNamingTheArtwork() throws {
+        let app = launch(spotify: true)
+        app.buttons["tab.search"].tap()
+        search(app, "fixture")
+        let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
+        XCTAssertTrue(tide.waitForExistence(timeout: 10))
+        waitUntil { self.leadingArt(of: tide) == .crimson }
+        tide.press(forDuration: 1.2)
+        let open = app.descendants(matching: .any)["Open in Spotify"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        assertNoArtworkCaption(app)
+        attach(app, "menu")
     }
 
     @MainActor
@@ -97,7 +113,6 @@ final class SpotifyArtworkUITests: XCTestCase {
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
         // Give a lookup time to land, if one were going to.
         RunLoop.current.run(until: .now.addingTimeInterval(1.5))
-        XCTAssertNotEqual(tide.value as? String, "Artwork from Spotify")
         XCTAssertEqual(leadingArt(of: tide), .other)
         let albumRow = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(albumRow, in: app)
@@ -105,11 +120,21 @@ final class SpotifyArtworkUITests: XCTestCase {
         albumRow.tap()
         XCTAssertTrue(app.staticTexts["page.title"].waitForExistence(timeout: 10))
         RunLoop.current.run(until: .now.addingTimeInterval(1))
-        XCTAssertFalse(app.descendants(matching: .any)["artwork.spotifyLink"].exists)
+        assertNoArtworkCaption(app)
         attach(app, "no spotify route")
     }
 
     // MARK: - Helpers
+
+    /// Nothing on screen says where the artwork came from, in words or to VoiceOver.
+    @MainActor
+    private func assertNoArtworkCaption(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let says = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@",
+                               "artwork from spotify", "artwork from spotify")
+        let found = app.descendants(matching: .any).matching(says)
+        XCTAssertEqual(found.count, 0, found.firstMatch.exists ? found.firstMatch.debugDescription : "",
+                       file: file, line: line)
+    }
 
     @MainActor
     private func launch(spotify: Bool) -> XCUIApplication {
