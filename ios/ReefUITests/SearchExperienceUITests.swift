@@ -162,6 +162,14 @@ final class SearchExperienceUITests: XCTestCase {
         let app = launch(arguments: ["-ReefUITestSpotifyArtwork"])
         let card = app.buttons["track.fixAAAAAAA1"].firstMatch
         reveal(card, in: app)
+        // Its first view got the server's cover, and that is never swapped while it shows.
+        RunLoop.current.run(until: .now.addingTimeInterval(2))
+        XCTAssertNotEqual(card.value as? String, "Artwork from Spotify")
+        XCTAssertEqual(color(at: CGPoint(x: card.frame.midX, y: card.frame.minY + 40)), .other)
+        // Scrolled away and back, the card has Spotify's art.
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        reveal(card, in: app)
         // The art is Spotify's, and VoiceOver still says so.
         waitUntil { (card.value as? String) == "Artwork from Spotify" }
         waitUntil { self.color(at: CGPoint(x: card.frame.midX, y: card.frame.minY + 40)) == .crimson }

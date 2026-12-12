@@ -61,7 +61,9 @@ struct SearchView: View {
                                           clear: { history.clear(on: server) })
                         .reefRow()
                 }
-                SearchStateRow(state: state, query: request.query, retry: model.retry)
+                SearchStateRow(state: state, query: request.query,
+                               source: sources.count > 1 ? sources.first { $0.key == request.source }?.name : nil,
+                               retry: model.retry)
                 SearchResultsContent(state: state, onSelect: dismissKeyboard)
                     .reefRow()
                 if let lyrics = model.lyricsMatches(for: request, on: server) {
@@ -75,8 +77,9 @@ struct SearchView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 SearchField(text: $model.query, focused: $fieldFocused, submit: submit, clear: clear)
-                if pinsScope, suggestionRequest == nil {
-                    SearchScope(source: $model.source, filter: $model.filter, request: request, sources: sources)
+                if pinsScope {
+                    SearchScope(source: $model.source, filter: $model.filter, request: request, sources: sources,
+                                showsFilters: suggestionRequest == nil)
                 }
             }
             .background(ReefTheme.canvas)
@@ -209,30 +212,31 @@ private struct SearchField: View {
     }
 }
 
-/// What a search covers: the source, then (for YouTube) the kind of result, one row each.
+/// What a search covers, on one row: the source, then (for YouTube) the kind of result. At accessibility text sizes
+/// the kinds take a row of their own.
 private struct SearchScope: View {
     @Binding var source: String?
     @Binding var filter: SearchFilter
     let request: SearchRequest
     let sources: [SourceInfo]
+    /// Off while suggestions show: they aren't filtered.
+    var showsFilters = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
+        layout {
             SourcePicker(selection: $source, current: request.source, sources: sources)
-            if request.effectiveFilter != nil {
+                .padding(.leading)
+            if showsFilters, request.effectiveFilter != nil {
                 FilterBar(selection: $filter)
+                    .padding(.leading, typeSize.isAccessibilitySize || sources.isEmpty ? ReefTheme.Gap.lg : 0)
             }
         }
-    }
-}
-
-extension View {
-    /// A sideways row of Search's scope: its content starts at the page's margin and scrolls off the edge.
-    fileprivate func scopeRow() -> some View {
-        scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .contentMargins(.horizontal, ReefTheme.Gap.sm, for: .scrollContent)
-            .padding(.horizontal, ReefTheme.Gap.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, ReefTheme.Gap.xs)
     }
 }
 
@@ -308,7 +312,7 @@ private struct SuggestionSections: View {
         if found.isEmpty {
             Group {
                 if found.pending.isEmpty {
-                    Text("No suggestions. Press Search to look everywhere.")
+                    Text("No suggestions. Press Search to look in \(sourceName ?? "Reef").")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
@@ -487,92 +491,90 @@ private struct LyricsMatchesSection: View {
     }
 }
 
-/// The server's sources, as a strip of logos that scrolls sideways; the default is picked until the listener picks
-/// another. The picked one opens into a pill that spells out its name.
+/// The source being searched, by logo and name. Tapped, the system menu lists every source the server has on, the
+/// current one checked (the server's default until the listener picks another); picking one searches the same words
+/// there. A server with one source has nothing to pick: its name alone, not a button. Should the picked source be turned
+/// off meanwhile, the button asks for another.
 private struct SourcePicker: View {
     @Binding var selection: String?
     let current: String?
     let sources: [SourceInfo]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var logoSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .subheadline) private var logoSize: CGFloat = 24
 
     var body: some View {
-        if sources.count > 1 {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: ReefTheme.Gap.xs) {
+        let source = sources.first { $0.key == current }
+        if !sources.isEmpty {
+            if sources.count > 1 || source == nil {
+                Menu {
+                    Picker("Source", selection: Binding(get: { current }, set: { selection = $0 })) {
                         ForEach(sources) { source in
-                            SourceItem(source: source, isSelected: source.key == current,
-                                       logoSize: min(logoSize, 56)) {
-                                selection = source.key
+                            Label {
+                                Text(source.name)
+                            } icon: {
+                                SourceLogo.menuImage(source.key)
                             }
-                            .id(source.key)
+                            .tag(Optional(source.key))
                         }
                     }
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: current)
+                    .pickerStyle(.inline)
+                } label: {
+                    label(source, isButton: true)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: ReefTheme.minTap)
+                        .reefSurface(radius: ReefTheme.Radius.cover)
+                        .contentShape(Rectangle())
                 }
-                .scopeRow()
-                .onAppear { proxy.scrollTo(current) }
-                // A logo picked half out of view slides wholly into it.
-                .onChange(of: current) {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo(current) }
-                }
+                .menuOrder(.fixed)
+                .accessibilityLabel("Source")
+                .accessibilityValue(details(source))
+                .accessibilityHint("Picks where Reef searches")
+                .accessibilityInputLabels(["Source", source?.name ?? "Choose a source"])
+                .accessibilityIdentifier("search.source")
+            } else {
+                label(source, isButton: false)
+                    .frame(minHeight: ReefTheme.minTap)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Source")
+                    .accessibilityValue(details(source))
+                    .accessibilityIdentifier("search.source")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Source")
-            .accessibilityIdentifier("search.source")
         }
+    }
+
+    private func label(_ source: SourceInfo?, isButton: Bool) -> some View {
+        HStack(spacing: ReefTheme.Gap.sm) {
+            if let source {
+                SourceLogo(key: source.key, size: min(logoSize, 40))
+            }
+            Text(source?.name ?? "Choose a source")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            if isButton {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(ReefTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func details(_ source: SourceInfo?) -> String {
+        guard let source else { return "None picked" }
+        var parts = [source.name]
+        if source.isDefault { parts.append("Default") }
+        if source.catalogOnly { parts.append("Matched audio") }
+        return parts.joined(separator: ", ")
     }
 }
 
-/// One source: its logo, a 44-point (or larger) button whose name, "Default" and "Matched audio" are spoken (Voice
-/// Control takes the name). Picked, its name shows beside the logo in a red-edged pill.
-private struct SourceItem: View {
-    let source: SourceInfo
-    let isSelected: Bool
-    let logoSize: CGFloat
-    let action: () -> Void
-
-    var body: some View {
-        let pill = RoundedRectangle(cornerRadius: ReefTheme.Radius.cover, style: .continuous)
-        HStack(spacing: 2) {
-            Button(action: action) {
-                SourceLogo(key: source.key, size: logoSize)
-                    .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(source.name)
-            .accessibilityValue(details)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityInputLabels([source.name])
-            .accessibilityIdentifier("search.source.\(source.key)")
-            if isSelected {
-                Text(source.name)
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize()
-                    .padding(.trailing, ReefTheme.Gap.md)
-                    .accessibilityLabel(source.isDefault ? "Source: \(source.name), Default" : "Source: \(source.name)")
-                    .accessibilityIdentifier("search.source.current")
-            }
-        }
-        .background(isSelected ? ReefTheme.surface : .clear, in: pill)
-        .overlay(pill.strokeBorder(isSelected ? ReefTheme.accent : .clear, lineWidth: 1.5))
-    }
-
-    private var details: String {
-        [source.isDefault ? "Default" : nil, source.catalogOnly ? "Matched audio" : nil]
-            .compactMap(\.self).joined(separator: ", ")
-    }
-}
-
-/// YouTube result kinds, as a row of toggles that scrolls sideways inside its row.
+/// YouTube result kinds, as a row of toggles that scrolls sideways beside the source, off the screen's edge.
 private struct FilterBar: View {
     @Binding var selection: SearchFilter
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: ReefTheme.Gap.sm) {
                 ForEach(SearchFilter.allCases, id: \.self) { filter in
                     ChipButton(title: filter.title, isSelected: filter == selection) {
                         selection = filter
@@ -580,7 +582,8 @@ private struct FilterBar: View {
                 }
             }
         }
-        .scopeRow()
+        .scrollIndicators(.hidden)
+        .contentMargins(.trailing, ReefTheme.Gap.lg, for: .scrollContent)
         .accessibilityIdentifier("search.filters")
     }
 }
@@ -590,15 +593,18 @@ private struct FilterBar: View {
 private struct SearchStateRow: View {
     let state: LoadState<SearchResults>
     let query: String
+    /// The picked source's name, when there are others to pick.
+    let source: String?
     let retry: () -> Void
 
     var body: some View {
         Group {
             switch state {
             case .idle:
+                let hint = source.map { " Tap \($0) under the search field to change where Reef looks." } ?? ""
                 ContentUnavailableView("Search Reef", systemImage: "magnifyingglass",
-                                       description: Text("Find songs, albums and artists, words you remember from "
-                                                         + "a song, or paste a YouTube link."))
+                                       description: Text("Find a song, an artist or words you remember, or paste a "
+                                                         + "YouTube link.\(hint)"))
             case .loading:
                 ProgressView("Searching")
                     .frame(maxWidth: .infinity)

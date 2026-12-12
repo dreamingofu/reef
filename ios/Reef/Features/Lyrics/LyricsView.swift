@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The current track's lyrics. Synced lines follow the playhead (scrolling without animation under Reduce Motion)
-/// and a tap on a line seeks there; plain lyrics just scroll. Loading, none, instrumental and errors with Retry.
+/// until the listener drags them away, and again after Follow Lyrics; a tap on a line seeks there; plain lyrics just
+/// scroll. Loading, none, instrumental and errors with Retry.
 struct LyricsView: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(LyricsModel.self) private var lyrics
@@ -67,16 +68,20 @@ struct LyricsView: View {
                     .accessibilityIdentifier("lyrics.plain")
             }
         case .loaded(let synced):
+            // Another song's (or server's) lyrics start over, following.
             SyncedLyricsView(lyrics: synced)
+                .id(LyricsModel.Subject(trackID: track.id, server: settings.address))
         }
     }
 }
 
-/// Timed lines with the current one highlighted.
+/// Timed lines with the current one highlighted. They keep it centred until a drag: then they stay where they were
+/// put, with Follow Lyrics to go back to the line being sung (which never moves the playback).
 private struct SyncedLyricsView: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let lyrics: Lyrics
+    @State private var follows = true
 
     var body: some View {
         let lines: [LyricLine] = if case .synced(let lines, _) = lyrics { lines } else { [] }
@@ -92,18 +97,40 @@ private struct SyncedLyricsView: View {
                 .padding(.horizontal, ReefTheme.Gap.xl)
                 .padding(.vertical)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            // Here, not around the whole view: there it would name Follow Lyrics too.
+            .accessibilityIdentifier("lyrics.synced")
+            // Only a finger that drags counts: a tap on a line never gets this far, and the view's own scrolling is
+            // `animating`.
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { follows = false }
+            }
             .onChange(of: active, initial: true) { _, active in
-                guard let active else { return }
-                if reduceMotion {
-                    proxy.scrollTo(active, anchor: .center)
-                } else {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo(active, anchor: .center)
+                guard follows, let active else { return }
+                scroll(proxy, to: active)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !follows {
+                    Button("Follow Lyrics", systemImage: "arrow.up.and.down.text.horizontal") {
+                        follows = true
+                        // Before the first line is sung there is none to go to: the top.
+                        scroll(proxy, to: active ?? 0)
                     }
+                    .buttonStyle(.reefProminent)
+                    .accessibilityHint("Goes back to the line being sung")
+                    .accessibilityIdentifier("lyrics.follow")
+                    .padding(.vertical, ReefTheme.Gap.sm)
+                    .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: follows)
         }
-        .accessibilityIdentifier("lyrics.synced")
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, to line: Int) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+            proxy.scrollTo(line, anchor: .center)
+        }
     }
 
     @ViewBuilder

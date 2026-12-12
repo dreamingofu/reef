@@ -60,22 +60,18 @@ final class CatalogSourceUITests: XCTestCase {
         return app
     }
 
-    /// Search "fixture" on Spotify, checking its logo and the note under the strip say the audio is matched.
+    /// Search "fixture" on Spotify, checking the picker and the note over its songs say the audio is matched.
     @MainActor
     private func pickSpotify(_ app: XCUIApplication) {
         app.tabBars.buttons["Search"].tap()
         search(app, "fixture")
-        let strip = app.descendants(matching: .any)["search.source"].firstMatch
-        XCTAssertTrue(strip.waitForExistence(timeout: 10))
-        let spotify = app.buttons["search.source.sp"].firstMatch
+        let picker = app.buttons["search.source"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        let spotify = app.collectionViews.buttons["Spotify"].firstMatch
         XCTAssertTrue(spotify.waitForExistence(timeout: 5))
-        for _ in 0..<6 where !spotify.isHittable {
-            strip.swipeLeft()
-        }
-        XCTAssertEqual(spotify.label, "Spotify")
-        XCTAssertEqual(spotify.value as? String, "Matched audio")
         spotify.tap()
-        waitUntil { spotify.isSelected }
+        waitUntil { picker.value as? String == "Spotify, Matched audio" }
         let note = app.descendants(matching: .any)["search.source.matched"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.label, "Spotify songs play as a matched recording from YouTube or Monochrome.")

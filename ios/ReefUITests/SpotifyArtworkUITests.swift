@@ -2,8 +2,9 @@ import XCTest
 
 /// Spotify artwork in the fixture app. With `-ReefUITestSpotifyArtwork` the fixture answers lookups and serves
 /// Spotify images in colours no fixture cover has (crimson songs, blue albums, orange artists), so the pixels say
-/// which art shows: search rows and cards, album and artist pages, the mini player and Now Playing take Spotify art
-/// with an honest attribution, while a miss or an image that doesn't decode keeps the server's cover. Without the
+/// which art shows: search rows and cards, album pages, the mini player and Now Playing take Spotify art with an honest
+/// attribution, while a miss or an image that doesn't decode keeps the server's cover, and an artist known by page id
+/// keeps the server's own photo (a name alone never replaces it). Without the
 /// flag the fixture server has no such route (a server from before it): every cover stays as it was.
 final class SpotifyArtworkUITests: XCTestCase {
     private enum Hue: String {
@@ -34,7 +35,9 @@ final class SpotifyArtworkUITests: XCTestCase {
         }
         let artistRow = app.buttons["card.UCfixtureartist000000001"].firstMatch
         revealAbovePlayer(artistRow, in: app)
-        waitUntil { self.leadingArt(of: artistRow) == .orange }
+        // The photo that came with the artist's id, not Spotify's portrait of the same name.
+        XCTAssertEqual(leadingArt(of: artistRow), .other)
+        XCTAssertNotEqual(artistRow.value as? String, "Artwork from Spotify")
         let albumRow = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(albumRow, in: app)
         waitUntil { self.leadingArt(of: albumRow) == .blue }
@@ -46,18 +49,19 @@ final class SpotifyArtworkUITests: XCTestCase {
         let link = app.descendants(matching: .any)["artwork.spotifyLink"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         XCTAssertEqual(link.label, "Artwork from Spotify")
-        XCTAssertGreaterThanOrEqual(link.frame.height, 44)
+        // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
+        XCTAssertGreaterThanOrEqual(link.frame.height, 44 - 0.001)
         XCTAssertEqual(hue(atScreen: CGPoint(x: link.frame.midX, y: link.frame.minY - 60), in: app), .blue)
         attach(app, "album")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // The artist page: the portrait, and its releases by the page's artist.
+        // The artist page: the same photo, credited to nobody else.
         artistRow.tap()
         XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
-        let artistLink = app.descendants(matching: .any)["artwork.spotifyLink"].firstMatch
-        XCTAssertTrue(artistLink.waitForExistence(timeout: 10))
-        XCTAssertEqual(hue(atScreen: CGPoint(x: artistLink.frame.midX, y: artistLink.frame.minY - 60), in: app),
-                       .orange)
+        RunLoop.current.run(until: .now.addingTimeInterval(1))
+        XCTAssertFalse(app.descendants(matching: .any)["artwork.spotifyLink"].exists)
+        let name = app.staticTexts["page.title"].frame
+        XCTAssertEqual(hue(atScreen: CGPoint(x: name.minX - 80, y: name.midY), in: app), .other)
         attach(app, "artist")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 

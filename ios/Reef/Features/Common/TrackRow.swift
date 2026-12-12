@@ -93,8 +93,13 @@ struct TrackRow: View {
         } else {
             let side = stacksDuration ? min(artSide, 56) : artSide
             ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row), identity: .track(track),
-                        provenance: $artworkMatch)
-                .frame(width: side, height: side)
+                        provenance: $artworkMatch) {
+                queue.following(index).map { track in
+                    ArtworkPreload(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
+                                   identity: .track(track))
+                }
+            }
+            .frame(width: side, height: side)
         }
     }
 

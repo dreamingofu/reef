@@ -11,26 +11,34 @@ struct NowPlayingView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The Spotify match the cover shows, while it does.
     @State private var artworkMatch: SpotifyArtworkMatch?
+    /// How tall the page and everything under the cover are: the cover takes what is left. The first guess is a
+    /// one-line title on a standard iPhone.
+    @State private var pageHeight: CGFloat = 700
+    @State private var controlsHeight: CGFloat = 320
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: ReefTheme.Gap.lg) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        PlayerArtwork(url: artworkURL, identity: playback.currentTrack.flatMap(ArtworkIdentity.track),
-                                      match: $artworkMatch)
+                    PlayerArtwork(url: artworkURL, identity: playback.currentTrack.flatMap(ArtworkIdentity.track),
+                                  height: artworkHeight, match: $artworkMatch)
+                    VStack(spacing: ReefTheme.Gap.lg) {
                         if let artworkMatch {
                             SpotifyArtworkLink(match: artworkMatch)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, -ReefTheme.Gap.lg)
                         }
+                        details
+                        PlaybackTimeline()
+                        TransportControls()
+                        PlayerFooter()
                     }
-                    details
-                    PlaybackTimeline()
-                    TransportControls()
-                    PlayerFooter()
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { controlsHeight = $0 }
                 }
                 .padding(.horizontal, ReefTheme.Gap.xl)
                 .padding(.vertical, ReefTheme.Gap.sm)
             }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .background(ReefTheme.canvas.ignoresSafeArea())
             .navigationTitle("Now Playing")
@@ -49,6 +57,14 @@ struct NowPlayingView: View {
                 }
             }
         }
+    }
+
+    /// As tall as leaves the timeline, the transport, Lyrics and Queue on the first screen whatever the title's
+    /// length, up to a bit under half the page; past a small cover the page scrolls instead.
+    private var artworkHeight: CGFloat {
+        guard !typeSize.isAccessibilitySize, playback.currentTrack != nil else { return pageHeight * 0.3 }
+        let left = pageHeight - controlsHeight - ReefTheme.Gap.lg - 2 * ReefTheme.Gap.sm
+        return min(max(left, 160), pageHeight * 0.46)
     }
 
     private var artworkURL: URL? {
@@ -127,25 +143,23 @@ enum PlayerPage: Hashable {
     case lyrics
 }
 
-/// The whole cover on the charcoal page, sized so the controls under it stay on a compact phone's first screen (a
-/// shorter one at accessibility text sizes, leaving room for the text). It settles back a little while paused, unless
+/// The whole cover on the charcoal page, as tall as the page leaves it (`NowPlayingView.artworkHeight`). It settles back a little while paused, unless
 /// Reduce Motion is on. Nothing is drawn on it and none of its colour reaches the controls. Decorative.
 private struct PlayerArtwork: View {
     let url: URL?
     let identity: ArtworkIdentity?
+    let height: CGFloat
     @Binding var match: SpotifyArtworkMatch?
     @Environment(PlaybackController.self) private var playback
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let share = typeSize.isAccessibilitySize || playback.currentTrack == nil ? 0.3 : match == nil ? 0.43 : 0.38
         let rests = !reduceMotion && !playback.wantsToPlay
         ArtworkView(url: url, identity: identity, cornerRadius: ReefTheme.Radius.cover, provenance: $match)
             .scaleEffect(rests ? 0.94 : 1)
             .animation(.smooth(duration: 0.35), value: rests)
             .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical) { height, _ in height * share }
+            .frame(height: height)
             .accessibilityHidden(true)
     }
 }

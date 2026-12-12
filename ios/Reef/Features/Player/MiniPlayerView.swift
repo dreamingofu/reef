@@ -16,7 +16,7 @@ struct MiniPlayerView: View {
                     HStack(spacing: ReefTheme.Gap.md) {
                         ArtworkView(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.row),
                                     identity: .track(track), cornerRadius: ReefTheme.Radius.thumb,
-                                    provenance: $artworkMatch)
+                                    provenance: $artworkMatch, upcoming: upcoming)
                             .frame(width: min(artSide, 40), height: min(artSide, 40))
                         details(track)
                     }
@@ -59,6 +59,19 @@ struct MiniPlayerView: View {
                 MiniProgressLine()
                     .padding(.horizontal, 22)
             }
+        }
+    }
+
+    /// The player's own cover of this song, then the next song's here and there.
+    private func upcoming() -> [ArtworkPreload] {
+        func player(_ track: Track) -> ArtworkPreload {
+            ArtworkPreload(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.header),
+                           identity: .track(track), pixels: ArtworkPixels.standard)
+        }
+        guard let index = playback.currentIndex, let current = playback.currentTrack else { return [] }
+        return [player(current)] + playback.queue.following(index, limit: 1).flatMap { next in
+            [ArtworkPreload(url: settings.api.artworkURL(for: next.id, size: ArtworkSize.row), identity: .track(next)),
+             player(next)]
         }
     }
 

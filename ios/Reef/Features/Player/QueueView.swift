@@ -10,8 +10,9 @@ struct QueueView: View {
         List {
             if let current = queue.current {
                 Section(heading: "Now Playing") {
-                    QueueRow(entry: current, isCurrent: true)
+                    QueueRow(entry: current, place: .current)
                         .reefRow()
+                        .listRowSeparator(.hidden)
                         .accessibilityIdentifier("queue.current")
                         .swipeActions {
                             removeButton(current)
@@ -23,7 +24,7 @@ struct QueueView: View {
                     Button {
                         playback.select(entry.id)
                     } label: {
-                        QueueRow(entry: entry, isCurrent: false)
+                        QueueRow(entry: entry, place: .upcoming)
                     }
                     .buttonStyle(.plain)
                     .reefRow()
@@ -37,19 +38,19 @@ struct QueueView: View {
                     playback.moveUpcoming(fromOffsets: offsets, toOffset: destination)
                 }
             } header: {
-                ListHeading("Up Next")
+                ListHeading("Up Next", detail: Self.songs(queue.upcoming.count))
             } footer: {
                 if queue.upcoming.isEmpty {
                     Text(queue.repeatMode == .all ? "The queue starts over after this song." : "Nothing after this song.")
                 }
             }
             if !queue.history.isEmpty {
-                Section(heading: "Played") {
+                Section {
                     ForEach(Array(queue.history.enumerated()), id: \.element.id) { offset, entry in
                         Button {
                             playback.select(entry.id)
                         } label: {
-                            QueueRow(entry: entry, isCurrent: false)
+                            QueueRow(entry: entry, place: .played)
                         }
                         .buttonStyle(.plain)
                         .reefRow()
@@ -59,6 +60,8 @@ struct QueueView: View {
                     .onDelete { offsets in
                         remove(offsets, from: Array(queue.history))
                     }
+                } header: {
+                    ListHeading("Played", detail: Self.songs(queue.history.count))
                 }
             }
         }
@@ -70,11 +73,17 @@ struct QueueView: View {
         }
         .reefList()
         .navigationTitle("Queue")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !queue.upcoming.isEmpty {
                 EditButton()
             }
         }
+    }
+
+    /// How many, or nothing to say for none.
+    private static func songs(_ count: Int) -> String? {
+        count == 0 ? nil : count == 1 ? "1 song" : "\(count) songs"
     }
 
     private func removeButton(_ entry: QueueEntry) -> some View {
@@ -90,14 +99,22 @@ struct QueueView: View {
     }
 }
 
-/// One queue row: art, title and artist (a placeholder says it is matched when played). At accessibility text
-/// sizes the art stays small and the text gets the full width, without line limits.
+/// One queue row: art, title and artist (a placeholder says it is matched when played). The song that plays stands on
+/// a surface with a red title and a speaker; played ones step back. While the queue is edited the art shrinks, so a
+/// long title keeps its width beside the system's delete and reorder controls. At accessibility text sizes the art
+/// stays small and the text gets the full width, without line limits.
 struct QueueRow: View {
+    enum Place {
+        case current, upcoming, played
+    }
+
+
     @Environment(ServerSettings.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 48
     let entry: QueueEntry
-    let isCurrent: Bool
+    let place: Place
+    @Environment(\.editMode) private var editMode
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
@@ -114,7 +131,7 @@ struct QueueRow: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    artwork(side: artSide)
+                    artwork(side: isEditing ? artSide * 0.75 : artSide)
                     VStack(alignment: .leading, spacing: 2) {
                         title(lineLimit: 2)
                         subtitleText(lineLimit: 1)
@@ -124,6 +141,11 @@ struct QueueRow: View {
                 }
             }
         }
+        .padding(isCurrent ? ReefTheme.Gap.sm : 0)
+        .background(isCurrent ? ReefTheme.surface : .clear,
+                    in: RoundedRectangle(cornerRadius: ReefTheme.Radius.control, style: .continuous))
+        // The surface reaches out, so the current song's art and text line up with the rows under it.
+        .padding(.horizontal, isCurrent ? -ReefTheme.Gap.sm : 0)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .spotifyArtworkAccessibility(artworkMatch)
@@ -136,13 +158,15 @@ struct QueueRow: View {
         ArtworkView(url: settings.api.artworkURL(for: entry.track.id, size: ArtworkSize.row),
                     identity: .track(entry.track), provenance: $artworkMatch)
             .frame(width: side, height: side)
+            .opacity(place == .played ? 0.6 : 1)
     }
 
     private func title(lineLimit: Int?) -> some View {
         Text(entry.track.title.isEmpty ? "Untitled" : entry.track.title)
             .fontWeight(.medium)
             .foregroundStyle(isCurrent ? AnyShapeStyle(ReefTheme.accent)
-                             : entry.track.isPlaceholder ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                             : entry.track.isPlaceholder || place == .played ? AnyShapeStyle(.secondary)
+                             : AnyShapeStyle(.primary))
             .lineLimit(lineLimit)
             .fixedSize(horizontal: false, vertical: lineLimit == nil)
     }
@@ -168,6 +192,9 @@ struct QueueRow: View {
                 .accessibilityLabel("Now playing")
         }
     }
+
+    private var isCurrent: Bool { place == .current }
+    private var isEditing: Bool { editMode?.wrappedValue.isEditing == true }
 
     private var subtitle: String {
         if entry.track.isPlaceholder {

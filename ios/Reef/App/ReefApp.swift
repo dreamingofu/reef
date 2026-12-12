@@ -20,6 +20,7 @@ struct ReefApp: App {
                 .environment(dependencies.searchHistory)
                 .environment(\.artworkLoader, dependencies.artwork)
                 .environment(\.artworkResolver, dependencies.spotifyArtwork)
+                .environment(\.artistPhotos, dependencies.artistPhotos)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {

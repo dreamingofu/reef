@@ -12,6 +12,7 @@ final class AppDependencies {
     let jobs: KeepJobsModel
     let artwork: ArtworkLoader
     let spotifyArtwork: SpotifyArtworkResolver
+    let artistPhotos: ArtistPhotos
     let lyrics = LyricsModel()
     let searchHistory: SearchHistory
     private let audioSession: SystemAudioSession
@@ -25,6 +26,8 @@ final class AppDependencies {
         let sessions: (any PlaybackSessionStoring)?
         let authenticator: (any WebAuthenticating)?
         let artworkDisk: ArtworkDiskCache?
+        /// Which Spotify art and artist photos were chosen (never the covers themselves).
+        let artworkChoices: ArtworkDiskCache?
         #if DEBUG
         if configuration.usesFixtures {
             let fixtures = FixtureTransport(server: FixtureServer(failNextDelete: configuration.fixtureDeleteFails))
@@ -35,6 +38,7 @@ final class AppDependencies {
             // Verification pages are never opened under fixtures: a fake answers from the launch arguments.
             authenticator = FixtureWebAuthenticator(mode: configuration.fixtureWebAuth)
             artworkDisk = nil
+            artworkChoices = nil
         } else {
             transport = URLSessionTransport()
             engine = AVPlayerEngine()
@@ -44,6 +48,7 @@ final class AppDependencies {
             authenticator = nil
             // Nor its saved covers: unit tests give their loaders their own folders.
             artworkDisk = configuration.isUnitTestHost ? nil : ArtworkDiskCache.standard()
+            artworkChoices = configuration.isUnitTestHost ? nil : ArtworkDiskCache.standardIndexes()
         }
         #else
         transport = URLSessionTransport()
@@ -52,6 +57,7 @@ final class AppDependencies {
         sessions = FileSessionStore.standard()
         authenticator = nil
         artworkDisk = ArtworkDiskCache.standard()
+        artworkChoices = ArtworkDiskCache.standardIndexes()
         #endif
         let settings = ServerSettings(defaults: defaults, transport: transport)
         searchHistory = SearchHistory(defaults: defaults)
@@ -61,8 +67,9 @@ final class AppDependencies {
         connections = ProviderConnections(catalog: sources, currentServer: { settings.address },
                                           authenticator: authenticator)
         artwork = ArtworkLoader(transport: transport, server: settings.address, disk: artworkDisk)
-        let spotifyArtwork = SpotifyArtworkResolver(api: { settings.api })
+        let spotifyArtwork = SpotifyArtworkResolver(api: { settings.api }, disk: artworkChoices)
         self.spotifyArtwork = spotifyArtwork
+        artistPhotos = ArtistPhotos(server: settings.address, disk: artworkChoices)
         // Spotify art counts only while this server's source list keeps Spotify (unknown until it loads).
         sources.sourcesDidChange = { [weak sources] in
             guard let sources else { return }
@@ -102,9 +109,14 @@ final class AppDependencies {
         await policyLoader.load(using: settings.api, into: playback, currentServer: { settings.address })
     }
 
-    /// The app left the foreground: save the queue and report the play so far.
+    /// The app left the foreground: save the queue, report the play so far and write the artwork choices.
     func didEnterBackground() {
         playback.appDidEnterBackground()
+        let (spotifyArtwork, artistPhotos) = (spotifyArtwork, artistPhotos)
+        Task {
+            await spotifyArtwork.flush()
+            await artistPhotos.flush()
+        }
     }
 
     /// The app is in the foreground again.
@@ -129,6 +141,7 @@ final class AppDependencies {
         // First, so a cover asked for while the rest resets already belongs to the new server.
         artwork.serverDidChange(to: settings.address)
         spotifyArtwork.serverDidChange()
+        artistPhotos.serverDidChange(to: settings.address)
         policyLoader.serverDidChange()
         playback.serverDidChange(to: settings.api)
         sources.serverDidChange()

@@ -1,9 +1,9 @@
 import XCTest
 
-/// The Search source strip with every source the app knows (`-ReefUITestFixtures -ReefUITestAllSources`): one logo
-/// button per source, the default picked and spoken, a picked source searched on its own provider, and the strip and
-/// filter chips kept inside the window (the strip scrolling sideways to the last source). Screenshots are
-/// attached for visual review of the logos and clipping.
+/// Search's source picker with every source the app knows (`-ReefUITestFixtures -ReefUITestAllSources`): one pinned
+/// button names the source, its menu lists them all by name with the current one checked, a picked source searches the
+/// same query on its own provider, and the picker and the filter chips stay inside the window. Screenshots are attached
+/// for visual review of the logos and clipping.
 final class SourceStripUITests: XCTestCase {
     private static let keys = ["yt", "mc", "nd", "js", "sp", "ap", "bg", "ml", "gn", "sc", "am", "dz", "qb", "td"]
     private static let names = [
@@ -11,55 +11,73 @@ final class SourceStripUITests: XCTestCase {
         "bg": "Bugs", "ml": "Melon", "gn": "Genie", "sc": "SoundCloud", "am": "Amazon Music", "dz": "Deezer",
         "qb": "Qobuz", "td": "TIDAL",
     ]
-    private static let catalog: Set<String> = ["sp", "ap", "bg", "ml", "gn"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
     @MainActor
-    func testEverySourceHasANamedLogoButtonAndThePickedOneSearchesItsProvider() throws {
+    func testThePickerListsEverySourceAndThePickedOneSearchesTheSameQuery() throws {
         XCUIDevice.shared.appearance = .light
         let app = launch()
-        let strip = openSearch(app)
+        let picker = openSearch(app)
+        let filters = app.descendants(matching: .any)["search.filters"].firstMatch
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
-        attach(app, "light-strip-start")
+        XCTAssertEqual(picker.value as? String, "YouTube, Default")
+        // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
+        XCTAssertGreaterThanOrEqual(picker.frame.width, 44 - 0.001)
+        XCTAssertGreaterThanOrEqual(picker.frame.height, 44 - 0.001)
+        XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
+        assertInsideWindow(picker, app)
+        // The filters run off the screen's trailing edge as they scroll, but never past it.
+        XCTAssertGreaterThanOrEqual(filters.frame.minX, picker.frame.maxX)
+        XCTAssertLessThanOrEqual(filters.frame.maxX, app.windows.firstMatch.frame.maxX)
+        XCTAssertFalse(picker.frame.intersects(filters.frame), "the source and the filters are separate controls")
+        attach(app, "sources-youtube")
 
+        // Every source, by name, with only the current one checked.
+        picker.tap()
+        XCTAssertTrue(item(app, "td").waitForExistence(timeout: 5))
+        attach(app, "sources-menu")
         for key in Self.keys {
-            let button = app.buttons["search.source.\(key)"].firstMatch
-            XCTAssertTrue(button.exists, "no button for \(key)")
-            XCTAssertEqual(button.label, Self.names[key])
-            let value = button.value as? String ?? ""
-            XCTAssertEqual(value.contains("Default"), key == "yt", "\(key): \(value)")
-            XCTAssertEqual(value.contains("Matched audio"), Self.catalog.contains(key), "\(key): \(value)")
-            XCTAssertEqual(button.isSelected, key == "yt", key)
-            // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44 - 0.001, key)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44 - 0.001, key)
+            XCTAssertTrue(item(app, key).exists, "no \(key) in the menu")
+            XCTAssertEqual(item(app, key).isSelected, key == "yt", key)
         }
-        XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: YouTube, Default")
-        XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
-        assertInsideWindow(strip, app)
-        assertInsideWindow(app.descendants(matching: .any)["search.filters"].firstMatch, app)
 
-        // The last source, reached by scrolling the strip, searches TIDAL.
-        let tidal = reveal("td", in: strip, app)
-        attach(app, "light-strip-end")
-        tidal.tap()
+        // TIDAL searches the query already there, without typing it again. Its results have no kinds to filter by.
+        item(app, "td").tap()
         XCTAssertTrue(app.buttons["track.td:77640617"].firstMatch.waitForExistence(timeout: 10))
-        waitUntil { tidal.isSelected }
-        XCTAssertFalse(app.buttons["search.source.yt"].firstMatch.isSelected)
-        XCTAssertEqual(app.staticTexts["search.source.current"].label, "Source: TIDAL")
+        XCTAssertEqual(picker.value as? String, "TIDAL")
+        XCTAssertEqual(query(app), "fixture")
+        XCTAssertFalse(app.buttons["track.fixAAAAAAA1"].firstMatch.exists)
+        XCTAssertFalse(filters.exists)
         XCTAssertFalse(app.descendants(matching: .any)["search.source.matched"].exists)
+        attach(app, "sources-tidal")
 
         // A catalog source keeps its matched-audio note.
-        let melon = reveal("ml", in: strip, app)
-        melon.tap()
+        picker.tap()
+        XCTAssertTrue(item(app, "ml").waitForExistence(timeout: 5))
+        XCTAssertTrue(item(app, "td").isSelected)
+        XCTAssertFalse(item(app, "yt").isSelected)
+        item(app, "ml").tap()
         XCTAssertTrue(app.buttons["track.ml:36101234"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(picker.value as? String, "Melon, Matched audio")
+        XCTAssertEqual(query(app), "fixture")
         let note = app.descendants(matching: .any)["search.source.matched"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         XCTAssertEqual(note.label, "Melon songs play as a matched recording from YouTube or Monochrome.")
-        attach(app, "light-melon")
+        attach(app, "sources-melon")
+
+        // Every other source searches its own provider for the same words.
+        for (key, track) in [("sc", "sc:fixSC001"), ("am", "am:fixAM001"), ("dz", "dz:3135556"), ("js", "js:fixJS001"),
+                             ("sp", "sp:4PTG3Z6ehGkBFwjybzWkR8"), ("mc", "mc:42"), ("yt", "fixAAAAAAA1")] {
+            picker.tap()
+            XCTAssertTrue(item(app, key).waitForExistence(timeout: 5), key)
+            item(app, key).tap()
+            XCTAssertTrue(app.buttons["track.\(track)"].firstMatch.waitForExistence(timeout: 10), key)
+            XCTAssertEqual(query(app), "fixture")
+        }
+        XCTAssertTrue(filters.waitForExistence(timeout: 5), "YouTube's filters are back")
     }
 
     // MARK: - Helpers
@@ -72,7 +90,7 @@ final class SourceStripUITests: XCTestCase {
         return app
     }
 
-    /// Searches "fixture" and answers the strip once YouTube's results are in.
+    /// Searches "fixture" and answers the source picker's button.
     @MainActor
     private func openSearch(_ app: XCUIApplication) -> XCUIElement {
         app.tabBars.buttons["Search"].tap()
@@ -80,32 +98,23 @@ final class SourceStripUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("fixture\n")
-        XCTAssertTrue(app.staticTexts["search.source.current"].waitForExistence(timeout: 10))
-        let strip = app.descendants(matching: .any)["search.source"].firstMatch
-        XCTAssertTrue(strip.waitForExistence(timeout: 5))
-        return strip
+        let picker = app.buttons["search.source"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        return picker
     }
 
-    /// Swipes the strip sideways, toward the source, until a tap on its button lands inside the strip (the last
-    /// source, at the end of the strip, sits wholly inside).
+    /// A source in the open menu ("Library" is a tab too, so only the menu's own list is looked in).
     @MainActor
-    private func reveal(_ key: String, in strip: XCUIElement, _ app: XCUIApplication,
-                        file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let button = app.buttons["search.source.\(key)"].firstMatch
-        let reachable = { button.isHittable && (strip.frame.minX...strip.frame.maxX).contains(button.frame.midX) }
-        for _ in 0..<12 where !reachable() {
-            if button.frame.midX > strip.frame.maxX { strip.swipeLeft() } else { strip.swipeRight() }
-        }
-        XCTAssertTrue(reachable(), "\(key) \(button.frame) not reachable in \(strip.frame)", file: file, line: line)
-        if key == Self.keys.last {
-            strip.swipeLeft()
-            XCTAssertTrue(strip.frame.insetBy(dx: -1, dy: -1).contains(button.frame),
-                          "\(key) \(button.frame) outside \(strip.frame)", file: file, line: line)
-        }
-        return button
+    private func item(_ app: XCUIApplication, _ key: String) -> XCUIElement {
+        app.collectionViews.buttons[Self.names[key] ?? key].firstMatch
     }
 
-    /// The element sits inside the window's width, with the list's side margins.
+    @MainActor
+    private func query(_ app: XCUIApplication) -> String? {
+        app.descendants(matching: .any)["search.field"].firstMatch.value as? String
+    }
+
+    /// The element sits inside the window's width, clear of its edges.
     @MainActor
     private func assertInsideWindow(_ element: XCUIElement, _ app: XCUIApplication,
                                     file: StaticString = #filePath, line: UInt = #line) {
@@ -121,15 +130,5 @@ final class SourceStripUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
-    }
-
-    @MainActor
-    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
-        let deadline = Date.now.addingTimeInterval(5)
-        while Date.now < deadline {
-            if condition() { return }
-            RunLoop.current.run(until: .now.addingTimeInterval(0.2))
-        }
-        XCTFail("condition not met", file: file, line: line)
     }
 }

@@ -52,6 +52,19 @@ struct SpotifyArtworkMatch: Decodable, Hashable, Sendable {
         self.spotifyURL = spotifyURL
     }
 
+    /// A match kept from an earlier answer, under the same rules; nil when it breaks one.
+    init?(kind: ArtworkIdentity.Kind, id: String, title: String, artist: String, image: String) {
+        guard let id = ArtworkIdentity.spotifyID(id), let imageURL = Self.imageURL(image),
+              let spotifyURL = URL(string: "https://open.spotify.com/\(kind.rawValue)/\(id)")
+        else { return nil }
+        self.kind = kind
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.imageURL = imageURL
+        self.spotifyURL = spotifyURL
+    }
+
     /// `https://i.scdn.co/image/<40 lowercase hex>` exactly, else nil.
     static func imageURL(_ text: String) -> URL? {
         guard text.wholeMatch(of: #/https:\/\/i\.scdn\.co\/image\/[0-9a-f]{40}/#) != nil,

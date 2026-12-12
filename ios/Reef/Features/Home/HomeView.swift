@@ -10,8 +10,8 @@ struct HomeView: View {
             // One lazy stack for the header and the shelves: a lazy stack nested in another stack can measure a
             // sideways shelf as empty.
             LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                // Tight enough that, with a song playing, the first covers' titles still clear the player on a compact
-                // phone.
+                // Tight, so the song that plays, every shortcut and the first covers with their captions share the
+                // first screen.
                 VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
                     SearchPillButton(prompt: "Search songs, artists, lyrics or a link", action: openSearch)
                         .accessibilityLabel("Search")
@@ -21,9 +21,11 @@ struct HomeView: View {
                     HomeShortcuts()
                 }
                 .padding(.horizontal)
+                .padding(.bottom, -ReefTheme.Gap.xs)
                 feed
             }
-            .padding(.vertical, ReefTheme.Gap.sm)
+            .padding(.top, ReefTheme.Gap.xs)
+            .padding(.bottom, ReefTheme.Gap.sm)
             // Home shows Spotify art without the Spotify mark beside it (VoiceOver and the menus still say it).
             .environment(\.showsSpotifyGlyph, false)
         }
@@ -263,7 +265,7 @@ struct HomeShelfView: View {
             let queue = cards.compactMap(\.track)
             ShelfSection(title: shelf.title, subtitle: subtitle) {
                 ForEach(cards) { card in
-                    BrowseCardLink(card: card, queue: queue)
+                    BrowseCardLink(card: card, queue: queue, shelf: cards)
                 }
             }
         case .artists(let artists):
@@ -297,8 +299,8 @@ struct HomeShelfView: View {
     }
 }
 
-/// One of the listener's top artists: its page (or a search for its name), with its Spotify portrait when the
-/// server has a confident match, else the cover of a song of theirs.
+/// One of the listener's top artists: its page (or a search for its name), with the photo kept for that page, else its
+/// Spotify portrait when the server has a confident match, else the cover of a song of theirs.
 struct TopArtistCard: View {
     @Environment(ServerSettings.self) private var settings
     let artist: TopArtist
@@ -307,7 +309,7 @@ struct TopArtistCard: View {
     var body: some View {
         NavigationLink(value: artist.id.map(BrowseRoute.artist) ?? .search(artist.name)) {
             CardTile(artwork: artist.coverTrackID.flatMap { settings.api.artworkURL(for: $0, size: ArtworkSize.card) },
-                     identity: .artist(artist.name),
+                     identity: .artist(artist.name), artist: .tile(artist.id),
                      title: artist.name,
                      subtitle: artist.count == 1 ? "1 play" : "\(artist.count) plays",
                      isCircle: true, provenance: $artworkMatch)
@@ -334,7 +336,12 @@ struct TrackCard: View {
             playback.play(queue, startingAt: index)
         } label: {
             CardTile(artwork: settings.api.artworkURL(for: track.id, size: ArtworkSize.card), identity: .track(track),
-                     title: track.title, subtitle: track.artist, provenance: $artworkMatch)
+                     title: track.title, subtitle: track.artist, provenance: $artworkMatch) {
+                queue.following(index, limit: ArtworkPreload.cardCount).map { track in
+                    ArtworkPreload(url: settings.api.artworkURL(for: track.id, size: ArtworkSize.card),
+                                   identity: .track(track))
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("track.\(track.id)")

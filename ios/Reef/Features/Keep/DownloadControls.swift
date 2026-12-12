@@ -91,7 +91,8 @@ struct PlayerDownloadButton: View {
 }
 
 /// A playlist page's "Download to Android": every song on it the server can keep and doesn't have yet, after a
-/// confirmation when there is more than one, with what happened (or why there is nothing to do) under it.
+/// confirmation when there is more than one, with what happened (or why there is nothing to do) beside it. Under it at
+/// accessibility text sizes.
 struct DownloadAllButton: View {
     @Environment(ServerSettings.self) private var settings
     @Environment(LibraryModel.self) private var library
@@ -112,7 +113,10 @@ struct DownloadAllButton: View {
         let running = batch?.isFinished == false
         let count = plan.send.count
         let allThere = !running && plan.summary.total > 0 && plan.summary.alreadyKept == plan.summary.total
-        VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.xs))
+            : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
+        layout {
             let title = running ? "Sending to Android…" : allThere ? "On Android" : "Download to Android"
             let icon = allThere ? "checkmark.circle" : "arrow.down.circle"
             Button {
@@ -133,11 +137,18 @@ struct DownloadAllButton: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Label(title, systemImage: icon)
+                    // Not a Label: a list row lays those out to its own icon column and squeezes the words.
+                    HStack(spacing: 6) {
+                        Image(systemName: icon)
+                            .accessibilityHidden(true)
+                        Text(title)
+                            .fixedSize()
+                    }
                 }
             }
             .accessibilityLabel(title)
             .buttonStyle(.reefQuiet)
+            .controlSize(typeSize.isAccessibilitySize ? .regular : .small)
             .disabled(running || count == 0)
             .opacity(running || count == 0 ? 0.6 : 1)
             .accessibilityHint("Saves this playlist's songs on your Android server, not on this iPhone")
