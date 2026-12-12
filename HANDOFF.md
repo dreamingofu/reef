@@ -46,15 +46,14 @@ later pushed and installed on the Android phone with the owner's authorization. 
   `node --test tests/js/` 228 passed; `node --check static/app.js`, `ruff check .`, `git diff --check` clean. On
   `d2b8328`, 15 of the 17 tests first written in `tests/test_retired_sources.py` fail. Headless WebKit with old flags
   on: exactly four chips, and no service rows in the Sources sheet. The root checked HTTP and browser playback itself.
-- **iPhone app**: app and both test targets compile (`agent-workflow xcode build-for-testing`, generic simulator). One
-  simulator run (iPhone 17e `74211886`, iOS 26.5) ran all 408 `ReefTests`: 405 passed, 3 failed on fixtures that still
-  used retired ids (`QueueTests`, `ProviderConnectionsTests`); those fixtures are fixed but **not re-run**. UI cases
-  passed: `CatalogSourceUITests` (2), `DownloadsHistoryUITests/testADeleteThatFailsSaysWhyAndKeepsTheCopy`.
-- **Still to run on a simulator** (stopped: one simulator at a time): all `ReefTests`; `SourceStripUITests`;
-  `MornyeLayoutUITests` `testTheSettingsTabIsTheSameSettingsWithoutADoneButton`,
-  `testLibraryChipsFilterAndLayoutShowTheRealLists`; `PlaybackSmokeUITests` `testSettingsChecksTheFixtureServer`,
-  `testSearchSourcesAndKeep`; `DownloadsHistoryUITests/testDownloadASongFromItsRowThenDeleteItsCopyOnAndroid`. No
-  physical device was used.
+- **iPhone app**: app and both test targets compile. Codex independently ran `b9ace58` on iPhone 17
+  (`A2C29F3F-589B-45A3-AFD8-090B5AA49241`, iOS 26.5) through `agent-workflow xcode test`. All 408 `ReefTests`
+  passed, including the three cases that failed before their fixtures were updated. All six selected UI cases
+  passed. Coverage includes `SourceStripUITests` with current and older server fixtures, Library filters,
+  Settings in the tab and sheet, search and keep, and download and deletion. The earlier iPhone 17e run also
+  passed both `CatalogSourceUITests` and the download deletion failure case. Screenshots confirmed four providers
+  on both server fixtures. The iPhone 17 lock was released and the 17e remained off. Physical install and live
+  deployment are pending.
 
 ## CURRENT: SponsorBlock removed (Music/Playtest, 2026-12-12)
 
