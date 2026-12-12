@@ -46,7 +46,8 @@ final class SpotifyArtworkUITests: XCTestCase {
         let link = app.descendants(matching: .any)["artwork.spotifyLink"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         XCTAssertEqual(link.label, "Artwork from Spotify")
-        XCTAssertGreaterThanOrEqual(link.frame.height, 44)
+        // A thousandth of a point for CGRect rounding (43.99999999999997 is 44); no smaller target passes.
+        XCTAssertGreaterThanOrEqual(link.frame.height, 44 - 0.001)
         XCTAssertEqual(hue(atScreen: CGPoint(x: link.frame.midX, y: link.frame.minY - 60), in: app), .blue)
         attach(app, "album")
         app.navigationBars.buttons.element(boundBy: 0).tap()

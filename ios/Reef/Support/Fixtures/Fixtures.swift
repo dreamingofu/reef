@@ -100,6 +100,11 @@ enum Fixtures {
         case searchSongs[1].id:
             ["synced": NSNull(), "plain": "Plain fixture words\nOn two lines", "instrumental": false,
              "provider": "lrclib", "offset_ms": 0]
+        case albumTracks[2].id:
+            // Longer than a screen: scrolling away from the line being sung, and back to it.
+            ["synced": (1...40).map { String(format: "[%02d:%02d.00]Deep line %d", $0 * 4 / 60, $0 * 4 % 60, $0) }
+                .joined(separator: "\n"),
+             "plain": NSNull(), "instrumental": false, "provider": "lrclib", "offset_ms": 0]
         case albumTracks[0].id:
             ["synced": NSNull(), "plain": NSNull(), "instrumental": true, "provider": "lrclib", "offset_ms": 0]
         default:

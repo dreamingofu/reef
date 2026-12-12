@@ -131,9 +131,10 @@ final class DownloadsHistoryUITests: XCTestCase {
         let field = searchField(app)
         search(app, "Tide")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
-        let source = app.staticTexts["search.source.current"]
+        let source = app.buttons["search.source"].firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 5))
-        let sourceLabel = source.label
+        let pickedSource = source.value as? String
+        XCTAssertEqual(pickedSource, "YouTube, Default")
         search(app, "Current", replacing: true)
         XCTAssertTrue(app.buttons["track.fixAAAAAAA2"].firstMatch.waitForExistence(timeout: 10))
 
@@ -156,7 +157,7 @@ final class DownloadsHistoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, "Tide")
         XCTAssertFalse(app.staticTexts["search.recent"].exists, "the results show, not the recent searches")
-        XCTAssertEqual(app.staticTexts["search.source.current"].label, sourceLabel)
+        XCTAssertEqual(source.value as? String, pickedSource)
         assertNoKeyboard(app)
 
         // Forget one, then all.

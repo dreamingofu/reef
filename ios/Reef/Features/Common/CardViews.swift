@@ -3,7 +3,7 @@ import SwiftUI
 /// The width of a card in a sideways shelf: wider at accessibility text sizes, so titles still fit.
 struct CardWidth {
     static func value(for size: DynamicTypeSize) -> CGFloat {
-        size.isAccessibilitySize ? 240 : 140
+        size.isAccessibilitySize ? 240 : 150
     }
 }
 

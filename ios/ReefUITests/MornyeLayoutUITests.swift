@@ -96,7 +96,8 @@ final class MornyeLayoutUITests: XCTestCase {
         tide.tap()
         for id in ["miniPlayer.playPause"] {
             let frame = app.buttons[id].frame
-            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, id)
+            // A thousandth of a point for CGRect rounding (43.99999999999994 is 44); no smaller target passes.
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44 - 0.001, id)
         }
         app.staticTexts["miniPlayer.title"].tap()
         let shuffle = app.buttons["nowPlaying.shuffle"]
@@ -104,7 +105,8 @@ final class MornyeLayoutUITests: XCTestCase {
         for id in ["nowPlaying.shuffle", "nowPlaying.repeat", "nowPlaying.playPause", "nowPlaying.next",
                    "nowPlaying.like"] {
             let frame = app.buttons[id].frame
-            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, id)
+            // A thousandth of a point for CGRect rounding (43.99999999999994 is 44); no smaller target passes.
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44 - 0.001, id)
         }
         // A tap near the frame's corner, well off the glyph, still toggles it.
         XCTAssertEqual(shuffle.value as? String, "Off")
@@ -158,6 +160,8 @@ final class MornyeLayoutUITests: XCTestCase {
         XCTAssertTrue(likedSong.waitForExistence(timeout: 10))
         XCTAssertTrue(keptSong.exists)
         XCTAssertFalse(app.buttons["playlist.a1b2c3d4"].exists, "Songs shows songs only")
+        XCTAssertEqual(app.buttons["library.category.songs"].label, "Songs", "the count is on the summary")
+        XCTAssertTrue(app.buttons["library.category.songs"].isSelected)
         XCTAssertEqual(app.staticTexts["library.summary"].label, "2 songs")
 
         let field = app.textFields["library.search"]
@@ -169,11 +173,27 @@ final class MornyeLayoutUITests: XCTestCase {
         app.buttons["Clear"].tap()
         waitUntil { likedSong.exists }
 
-        let layout = app.buttons["library.layout"]
-        XCTAssertEqual(layout.label, "Show as List")
-        layout.tap()
-        XCTAssertEqual(layout.label, "Show as Grid")
+        // One control holds the order and the layout, and says what they are.
+        let options = app.buttons["library.viewOptions"].firstMatch
+        XCTAssertEqual(options.label, "View options")
+        XCTAssertEqual(options.value as? String, "Default Order, Grid")
+        XCTAssertLessThan(likedSong.frame.minX + 60, keptSong.frame.minX, "side by side")
+        options.tap()
+        let list = app.collectionViews.buttons["List"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews.buttons["Grid"].firstMatch.isSelected)
+        XCTAssertTrue(app.collectionViews.buttons["Default Order"].firstMatch.isSelected)
+        list.tap()
+        waitUntil { options.value as? String == "Default Order, List" }
+        waitUntil { likedSong.frame.maxY <= keptSong.frame.minY }
         XCTAssertTrue(app.buttons["track.more.fixLIKE0001"].firstMatch.exists)
+        options.tap()
+        let byName = app.collectionViews.buttons["Name"].firstMatch
+        XCTAssertTrue(byName.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.isSelected)
+        byName.tap()
+        waitUntil { options.value as? String == "Name, List" }
+        waitUntil { keptSong.frame.maxY <= likedSong.frame.minY }  // Kept before Liked
 
         app.buttons["library.category.artists"].tap()
         let artist = app.buttons["library.artist.name:library artist"]
@@ -263,12 +283,18 @@ final class MornyeLayoutUITests: XCTestCase {
         app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 5))
         captureDark(app, "home")
-        // Below the current track and the shortcuts, the first two covers show with their titles.
+        // The current track, every shortcut and the first two covers, captions and all, show above the player.
         let player = app.buttons["miniPlayer.playPause"].frame
+        for id in ["home.search", "home.continue", "home.shortcut.shuffleLiked", "home.shortcut.liked",
+                   "home.shortcut.kept", "home.shortcut.settings"] {
+            XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height, 44 - 0.001, id)
+            XCTAssertLessThan(app.buttons[id].frame.maxY, player.minY, id)
+        }
         for id in ["fixAAAAAAA1", "fixAAAAAAA2"] {
             let card = try XCTUnwrap(app.buttons.matching(identifier: "track.\(id)").allElementsBoundByIndex
                 .first { $0.exists && $0.isHittable }, id)
-            XCTAssertLessThan(card.frame.minY + card.frame.width + 24, player.minY, "\(id)'s title is under the player")
+            XCTAssertGreaterThan(card.frame.height, card.frame.width, "\(id)'s cover with its caption")
+            XCTAssertLessThan(card.frame.maxY, player.minY, "\(id)'s caption is under the player")
         }
         // The album shelf draws its cards (it once laid out empty inside a nested lazy stack).
         let newRelease = app.buttons["card.MPREfixturealbum01"].firstMatch
@@ -278,7 +304,21 @@ final class MornyeLayoutUITests: XCTestCase {
         newRelease.tap()
         XCTAssertTrue(app.staticTexts["page.title"].waitForExistence(timeout: 10))
         captureDark(app, "album")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        assertAbovePlayer(app, ["page.play", "page.shuffle", "track.fixALBUM001", "track.fixALBUM002",
+                                "track.fixALBUM003"])
+        // Its credit opens the artist: Top Songs, then the releases.
+        app.buttons["Fixture Band"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Top Songs"].waitForExistence(timeout: 10))
+        captureDark(app, "artist")
+        assertAbovePlayer(app, ["page.play", "track.fixAAAAAAA1", "All Songs"])
+        XCTAssertLessThan(app.staticTexts["Albums"].firstMatch.frame.maxY, app.buttons["miniPlayer.playPause"].frame.minY,
+                          "the releases start on the first screen")
+        app.buttons["All Songs"].tap()
+        XCTAssertTrue(app.navigationBars["Playlist"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["track.fixWAVE0001"].firstMatch.waitForExistence(timeout: 10))
+        captureDark(app, "playlist-remote")
+        assertAbovePlayer(app, ["page.play", "page.shuffle", "page.download", "track.fixWAVE0001", "track.fixWAVE0002"])
+        for _ in 0..<3 { app.navigationBars.buttons.element(boundBy: 0).tap() }
 
         app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(app.buttons["library.liked"].waitForExistence(timeout: 10))
@@ -286,7 +326,18 @@ final class MornyeLayoutUITests: XCTestCase {
         app.buttons["library.category.songs"].tap()
         XCTAssertTrue(app.buttons["track.fixLIKE0001"].firstMatch.waitForExistence(timeout: 10))
         captureDark(app, "library-songs")
+        app.buttons["library.viewOptions"].firstMatch.tap()
+        XCTAssertTrue(app.collectionViews.buttons["List"].firstMatch.waitForExistence(timeout: 5))
+        captureDark(app, "library-viewOptions")
+        app.collectionViews.buttons["Grid"].firstMatch.tap()
         app.buttons["library.category.all"].tap()
+        app.buttons["playlist.a1b2c3d4"].tap()
+        XCTAssertTrue(app.navigationBars["Road Trip"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["track.fixKEPT0001"].firstMatch.waitForExistence(timeout: 10))
+        captureDark(app, "playlist-saved")
+        assertAbovePlayer(app, ["page.play", "page.shuffle", "page.download", "track.fixAAAAAAA1", "track.fixAAAAAAA2",
+                                "track.fixKEPT0001"])
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["library.newPlaylist"].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
         captureDark(app, "library-newPlaylist")
@@ -303,11 +354,7 @@ final class MornyeLayoutUITests: XCTestCase {
         app.staticTexts["miniPlayer.title"].tap()
         XCTAssertTrue(app.staticTexts["nowPlaying.title"].waitForExistence(timeout: 5))
         captureDark(app, "nowPlaying")
-        // The controls that matter show without scrolling, compact phones included.
-        let window = app.windows.firstMatch.frame
-        for id in ["nowPlaying.playPause", "nowPlaying.like", "nowPlaying.lyrics", "nowPlaying.queue"] {
-            XCTAssertTrue(window.contains(app.buttons[id].frame), "\(id) is off the first screen")
-        }
+        assertPlayerFits(app)
         app.buttons["nowPlaying.queue"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["queue.current"].firstMatch.waitForExistence(timeout: 5))
         captureDark(app, "queue")
@@ -315,6 +362,21 @@ final class MornyeLayoutUITests: XCTestCase {
         app.buttons["nowPlaying.lyrics"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["First fixture line"].firstMatch.waitForExistence(timeout: 10))
         captureDark(app, "lyrics")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // A title and a credit that wrap to many lines take their room from the cover, not from the controls.
+        for title in ["Fixture Current", "Fixture Undertow"] {
+            app.buttons["nowPlaying.next"].tap()
+            waitUntil { app.staticTexts["nowPlaying.title"].label.hasPrefix(title) }
+        }
+        captureDark(app, "nowPlaying-long")
+        assertPlayerFits(app)
+        app.buttons["nowPlaying.queue"].tap()
+        XCTAssertTrue(app.buttons["queue.history.1"].waitForExistence(timeout: 5))
+        captureDark(app, "queue-played")
+        app.buttons["queue.history.0"].tap()
+        app.navigationBars.buttons["Edit"].tap()
+        captureDark(app, "queue-editing")
+        app.navigationBars.buttons["Done"].tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Done"].tap()
         // The app is still there, with its song, once the sheet has gone.
@@ -348,6 +410,31 @@ final class MornyeLayoutUITests: XCTestCase {
         let placeholder = field.placeholderValue ?? ""
         let count = current == placeholder ? 0 : current.count
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + text + "\n")
+    }
+
+    /// Each button sits whole between the navigation bar and the mini player, without scrolling.
+    @MainActor
+    private func assertAbovePlayer(_ app: XCUIApplication, _ ids: [String],
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let bottom = app.buttons["miniPlayer.playPause"].frame.minY
+        for id in ids {
+            let frame = app.buttons.matching(identifier: id).allElementsBoundByIndex
+                .first { $0.exists && $0.isHittable }?.frame ?? .null
+            XCTAssertTrue(!frame.isNull && frame.minY >= top - 0.001 && frame.maxY <= bottom, "\(id) at \(frame)",
+                          file: file, line: line)
+        }
+    }
+
+    /// The player's timeline, transport, save controls, Lyrics and Queue are on its first screen.
+    @MainActor
+    private func assertPlayerFits(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let window = app.windows.firstMatch.frame
+        for id in ["nowPlaying.playPause", "nowPlaying.next", "nowPlaying.like", "nowPlaying.lyrics", "nowPlaying.queue"] {
+            XCTAssertTrue(window.contains(app.buttons[id].frame), "\(id) is off the first screen", file: file, line: line)
+        }
+        XCTAssertTrue(window.contains(app.sliders["Position"].frame), "the timeline is off the first screen",
+                      file: file, line: line)
     }
 
     /// The queue's upcoming rows, read in the open player (which it returns to).

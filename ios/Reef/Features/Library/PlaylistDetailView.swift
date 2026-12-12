@@ -41,8 +41,7 @@ struct PlaylistDetailView: View {
             PageHeader(artwork: detail.summary.coverTrackID.flatMap {
                            settings.api.artworkURL(for: $0, size: ArtworkSize.header)
                        },
-                       title: detail.name, subtitle: detail.description,
-                       detail: detail.tracks.count == 1 ? "1 song" : "\(detail.tracks.count) songs",
+                       title: detail.name, detail: PageHeader.songs(detail.tracks.count, detail.description),
                        tracks: detail.tracks, downloadKey: "saved:\(id)")
             Section(heading: "Songs") {
                 if detail.tracks.isEmpty {

@@ -42,9 +42,10 @@ struct ProviderConnectionsSection: View {
         } header: {
             Text("Services")
         } footer: {
-            Text("TIDAL signs in on its official page, and your own Reef server keeps that sign-in; no passwords or keys "
-                + "are entered on this phone. Amazon Music, Deezer and Qobuz need provider access set up on the server "
-                + "first. A source still plays only after it's turned on in Reef's web settings.")
+            Text("Signing in and searching are separate. An account is linked here; its search source is turned on or off "
+                + "in Reef's web settings.\n\nTIDAL signs in on its official page, and your own Reef server keeps that "
+                + "sign-in; no passwords or keys are entered on this phone. Amazon Music, Deezer and Qobuz need provider "
+                + "access set up on the server first.")
         }
     }
 

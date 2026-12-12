@@ -26,7 +26,7 @@ struct LibraryView: View {
             LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
                 VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
                     SearchPillField(prompt: "Search your library", text: $query, identifier: "library.search")
-                    chips(content)
+                    chips
                 }
                 sections(content)
             }
@@ -55,15 +55,15 @@ struct LibraryView: View {
 
     /// A sideways row of chips; stacked at accessibility text sizes, so none is ever off to the side.
     @ViewBuilder
-    private func chips(_ content: LibraryContent) -> some View {
+    private var chips: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 0) {
-                chipButtons(content)
+                chipButtons
             }
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: ReefTheme.Gap.sm) {
-                    chipButtons(content)
+                    chipButtons
                 }
             }
             .scrollIndicators(.hidden)
@@ -71,11 +71,10 @@ struct LibraryView: View {
         }
     }
 
-    private func chipButtons(_ content: LibraryContent) -> some View {
+    /// Names only: how many there are is on the tiles and on the picked category's own line.
+    private var chipButtons: some View {
         ForEach(LibraryCategory.allCases, id: \.self) { item in
-            ChipButton(title: item.title, systemImage: item.systemImage,
-                       count: item == .all ? nil : content.count(of: item),
-                       isSelected: category == item) {
+            ChipButton(title: item.title, isSelected: category == item) {
                 category = item
             }
             .accessibilityIdentifier("library.category.\(item.rawValue)")
@@ -93,51 +92,47 @@ struct LibraryView: View {
             if category == .playlists, !content.isSearching {
                 newPlaylistButton
             }
-            displayControls
+            viewOptions
         }
         .padding(.vertical, -ReefTheme.Gap.sm)
     }
 
-    private var displayControls: some View {
-        HStack(spacing: 0) {
-            sortMenu
-            layoutToggle
-        }
-        .font(.body.weight(.medium))
-        // The last glyph, not its 44 pt frame, lines up with the page's edge.
-        .padding(.trailing, -ReefTheme.Gap.md)
-    }
-
-    private var sortMenu: some View {
+    /// The order and the layout, in one menu that checks what is on. Its icon is red while the order isn't the
+    /// server's own. No layout to pick at accessibility text sizes (always rows).
+    private var viewOptions: some View {
         Menu {
-            Picker("Sort", selection: $sort) {
-                ForEach(LibrarySort.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
+            Section("Sort by") {
+                Picker("Sort by", selection: $sort) {
+                    ForEach(LibrarySort.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+            }
+            if !typeSize.isAccessibilitySize {
+                Section("Show as") {
+                    Picker("Show as", selection: $layout) {
+                        ForEach(LibraryLayout.allCases, id: \.self) { option in
+                            Label(option.title, systemImage: option.systemImage).tag(option)
+                        }
+                    }
                 }
             }
         } label: {
-            // Red while the order isn't the server's own.
-            Image(systemName: "arrow.up.arrow.down")
-                .foregroundStyle(sort == .original ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(ReefTheme.accent))
-                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Sort, \(sort.title)")
-        .accessibilityIdentifier("library.sort")
-    }
-
-    @ViewBuilder
-    private var layoutToggle: some View {
-        if !typeSize.isAccessibilitySize {
-            Button(layout == .grid ? "Show as List" : "Show as Grid",
-                   systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2") {
-                layout = layout == .grid ? .list : .grid
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(sort == .original ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(ReefTheme.accent))
+                Text("View options")
+                    .foregroundStyle(Color.secondary)
             }
-            .labelStyle(.iconOnly)
-            .foregroundStyle(.secondary)
-            .buttonStyle(.reefIcon)
-            .accessibilityIdentifier("library.layout")
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: ReefTheme.minTap)
+            .contentShape(Rectangle())
         }
+        .pickerStyle(.inline)
+        .menuOrder(.fixed)
+        .accessibilityLabel("View options")
+        .accessibilityValue("\(sort.title), \(effectiveLayout.title)")
+        .accessibilityIdentifier("library.viewOptions")
     }
 
     @ViewBuilder
@@ -201,7 +196,7 @@ struct LibraryView: View {
                         if !content.isSearching {
                             newPlaylistButton
                         }
-                        displayControls
+                        viewOptions
                     }
                     // The 44 pt targets reach into the space around the heading.
                     .padding(.vertical, -ReefTheme.Gap.sm)
@@ -455,16 +450,6 @@ enum LibraryCategory: String, CaseIterable {
         case .albums: "Albums"
         }
     }
-
-    var systemImage: String? {
-        switch self {
-        case .all: nil
-        case .playlists: "music.note.list"
-        case .songs: "music.note"
-        case .artists: "music.mic"
-        case .albums: "square.stack"
-        }
-    }
 }
 
 /// The server's order, or by name.
@@ -479,8 +464,22 @@ enum LibrarySort: String, CaseIterable {
     }
 }
 
-enum LibraryLayout: String {
+enum LibraryLayout: String, CaseIterable {
     case grid, list
+
+    var title: String {
+        switch self {
+        case .grid: "Grid"
+        case .list: "List"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .grid: "square.grid.2x2"
+        case .list: "list.bullet"
+        }
+    }
 }
 
 /// What the Library shows for one search text and sort, from the stores' current lists.

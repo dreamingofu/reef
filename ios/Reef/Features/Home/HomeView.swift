@@ -10,8 +10,8 @@ struct HomeView: View {
             // One lazy stack for the header and the shelves: a lazy stack nested in another stack can measure a
             // sideways shelf as empty.
             LazyVStack(alignment: .leading, spacing: ReefTheme.Gap.xl) {
-                // Tight enough that, with a song playing, the first covers' titles still clear the player on a compact
-                // phone.
+                // Tight, so the song that plays, every shortcut and the first covers with their captions share the
+                // first screen.
                 VStack(alignment: .leading, spacing: ReefTheme.Gap.sm) {
                     SearchPillButton(prompt: "Search songs, artists, lyrics or a link", action: openSearch)
                         .accessibilityLabel("Search")
@@ -21,9 +21,11 @@ struct HomeView: View {
                     HomeShortcuts()
                 }
                 .padding(.horizontal)
+                .padding(.bottom, -ReefTheme.Gap.xs)
                 feed
             }
-            .padding(.vertical, ReefTheme.Gap.sm)
+            .padding(.top, ReefTheme.Gap.xs)
+            .padding(.bottom, ReefTheme.Gap.sm)
             // Home shows Spotify art without the Spotify mark beside it (VoiceOver and the menus still say it).
             .environment(\.showsSpotifyGlyph, false)
         }

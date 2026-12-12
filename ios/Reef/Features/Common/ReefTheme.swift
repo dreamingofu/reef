@@ -19,7 +19,7 @@ enum ReefTheme {
     /// Hairlines: row separators, logo edges, the unplayed part of the mini player's progress.
     static let outline = dynamic(0x36363B, contrast: 0x8E8E93)
 
-    /// Words in an empty text field: 8:1 on `surface`.
+    /// Words in an empty text field, and quiet words in a list's headings: 8:1 on `surface`.
     static let prompt = dynamic(0xB8B8BE, contrast: 0xD8D8DE)
 
     /// Corner radii, from small badges to sheets.
@@ -138,18 +138,30 @@ extension SectionTitle where Accessory == EmptyView {
 /// A `reefList` section's heading.
 struct ListHeading: View {
     let title: String
+    /// Said quietly at the row's end: how much the section holds.
+    var detail: String?
 
-    init(_ title: String) {
+    init(_ title: String, detail: String? = nil) {
         self.title = title
+        self.detail = detail
     }
 
     var body: some View {
-        Text(title)
-            .font(.title3.bold())
-            .foregroundStyle(.white)
-            .textCase(nil)
-            .accessibilityAddTraits(.isHeader)
-            .listRowInsets(.vertical, ReefTheme.Gap.xs)
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.title3.bold())
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Spacer(minLength: ReefTheme.Gap.sm)
+                // A fixed grey: a list header dims the system's secondary once more (to about 2.4:1).
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(ReefTheme.prompt)
+            }
+        }
+        .textCase(nil)
+        .listRowInsets(.vertical, ReefTheme.Gap.xs)
     }
 }
 
@@ -164,7 +176,6 @@ extension Section where Parent == ListHeading, Content: View, Footer == EmptyVie
 struct ChipButton: View {
     let title: String
     var systemImage: String?
-    var count: Int?
     let isSelected: Bool
     let action: () -> Void
 
@@ -177,11 +188,6 @@ struct ChipButton: View {
                         .foregroundStyle(isSelected ? .primary : .secondary)
                 }
                 Text(title)
-                if let count {
-                    Text(count, format: .number)
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                }
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
@@ -192,7 +198,7 @@ struct ChipButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

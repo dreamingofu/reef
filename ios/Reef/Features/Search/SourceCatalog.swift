@@ -53,6 +53,24 @@ final class SourceCatalog {
         return SourceInfo.catalogNames[track.sourceKey]
     }
 
+    /// Sources by name for a server's keys: its own list's names, else the ones this app knows; a source neither can
+    /// name is counted, never shown as its key.
+    func names(of keys: [String], on server: ServerAddress) -> String {
+        guard !keys.isEmpty else { return "None turned on" }
+        let names = keys.compactMap { key in
+            source(key, on: server)?.name ?? SourceInfo.catalogNames[key] ?? ProviderKey(rawValue: key)?.name
+                ?? Self.knownNames[key]
+        }
+        let unnamed = keys.count - names.count
+        let rest = unnamed == 0 ? [] : [unnamed == 1 ? "1 other source" : "\(unnamed) other sources"]
+        return (names + rest).joined(separator: ", ")
+    }
+
+    /// The sources that are neither a catalog nor a provider service, as Reef's server names them.
+    private static let knownNames = [
+        "yt": "YouTube", "mc": "Monochrome", "nd": "Library", "js": "JioSaavn", "sc": "SoundCloud",
+    ]
+
     /// Loads once per server (again after a failure); a load already on its way is left to finish.
     func load(using api: ReefAPI) async {
         if stateServer == api.server, sources == .loading || sources.isLoaded { return }

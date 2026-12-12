@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// One service in Settings › Services: its connection state, whether its source is on, and what the owner can do.
+/// One service in Settings › Services: its account (signed in or not) and, apart from that, whether searches use it as
+/// a source, then what the owner can do.
 /// Only a marked TIDAL row offers Connect; setup and server updates are said in this app's own fixed words.
 struct ProviderConnectionRow: View {
     @Environment(ProviderConnections.self) private var connections
@@ -18,32 +19,32 @@ struct ProviderConnectionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // Side by side while both fit; stacked at accessibility sizes, so a status never breaks mid-word.
-            headerLayout {
-                Text(row.name)
-                    .font(.headline)
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Spacer()
-                }
+            Text(row.name)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            fact("Account") {
                 Label(statusText, systemImage: statusIcon)
                     .labelStyle(.titleAndIcon)
-                    .font(.subheadline)
                     .foregroundStyle(statusTint)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(row.name) account, \(statusText)")
             .accessibilityIdentifier("connection.\(row.key.rawValue).status")
+            if let sourceOn {
+                fact("Search source") {
+                    Text(sourceOn ? "On" : "Off")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(row.name): Search source, \(sourceOn ? "On" : "Off")")
+                .accessibilityIdentifier("connection.\(row.key.rawValue).source")
+            }
             if let detail {
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("connection.\(row.key.rawValue).detail")
-            }
-            if let sourceOn {
-                Text(sourceOn ? "Source on" : "Source off on this server")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("connection.\(row.key.rawValue).source")
             }
             if let message = connections.messages[row.key] {
                 Text(message)
@@ -101,7 +102,21 @@ struct ProviderConnectionRow: View {
         }
     }
 
-    private var headerLayout: AnyLayout {
+    /// A fact and its value: side by side while both fit; stacked at accessibility sizes, so a status never breaks
+    /// mid-word.
+    private func fact<Value: View>(_ name: String, @ViewBuilder value: () -> Value) -> some View {
+        factLayout {
+            Text(name)
+                .foregroundStyle(.secondary)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer()
+            }
+            value()
+        }
+        .font(.subheadline)
+    }
+
+    private var factLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline))

@@ -80,7 +80,8 @@ final class PlaybackSmokeUITests: XCTestCase {
         app.buttons["Download to Android"].tap()
 
         // Another source.
-        app.buttons["search.source.mc"].firstMatch.tap()
+        app.buttons["search.source"].firstMatch.tap()
+        app.collectionViews.buttons["Monochrome"].firstMatch.tap()
         let lossless = app.buttons["track.mc:42"].firstMatch
         XCTAssertTrue(lossless.waitForExistence(timeout: 10))
         lossless.tap()
@@ -209,8 +210,22 @@ final class PlaybackSmokeUITests: XCTestCase {
         XCTAssertEqual(address.value as? String, "http://100.78.71.110:5274")
         let sources = app.descendants(matching: .any)["server.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 10), app.debugDescription)
+        // In words: the server's own "ok" and its source keys never show.
         let text = sources.label + " " + String(describing: sources.value ?? "")
-        XCTAssertTrue(text.contains("yt, mc, nd"), text)
+        XCTAssertTrue(text.contains("YouTube, Monochrome, Library"), text)
+        XCTAssertFalse(text.contains("yt"), text)
+        let status = app.descendants(matching: .any)["server.status"].firstMatch
+        let health = status.label + " " + String(describing: status.value ?? "")
+        XCTAssertTrue(health.contains("Reef server"), health)
+        XCTAssertTrue(health.contains("Connected"), health)
+        // Signed in or not, and searched or not, are two answers.
+        let account = app.descendants(matching: .any)["connection.am.status"].firstMatch
+        for _ in 0..<6 where !account.exists { app.swipeUp() }
+        XCTAssertTrue(account.label.contains("Amazon Music account"), account.label)
+        XCTAssertTrue(account.label.contains("Setup needed"), account.label)
+        let source = app.descendants(matching: .any)["connection.am.source"].firstMatch
+        XCTAssertTrue(source.label.contains("Search source"), source.label)
+        XCTAssertTrue(source.label.contains("Off"), source.label)
     }
 
     // MARK: - Player: queue, modes, lyrics, placeholders, restoring
@@ -330,6 +345,64 @@ final class PlaybackSmokeUITests: XCTestCase {
                          status: "Playing", playPause: "Pause")
     }
 
+    /// Dragging the lyrics stops them following the song until Follow Lyrics, which never moves the playback.
+    @MainActor
+    func testDraggingTheLyricsDetachesThemUntilFollowLyrics() throws {
+        let app = launchWithFixtures()
+        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        let album = app.buttons["card.MPREfixturealbum01"].firstMatch
+        revealAbovePlayer(album, in: app)
+        album.tap()
+        let deepThree = app.buttons["track.fixALBUM003"].firstMatch
+        XCTAssertTrue(deepThree.waitForExistence(timeout: 10))
+        revealAbovePlayer(deepThree, in: app)
+        deepThree.tap()
+        app.staticTexts["miniPlayer.title"].tap()
+        app.buttons["nowPlaying.lyrics"].tap()
+        func line(_ number: Int) -> XCUIElement { app.buttons["Deep line \(number)"].firstMatch }
+        XCTAssertTrue(line(4).waitForExistence(timeout: 10))
+        let follow = app.buttons["lyrics.follow"]
+        let window = app.windows.firstMatch.frame
+
+        // A tap seeks, and the lyrics go with it: that isn't scrolling away.
+        line(8).tap()
+        waitUntil { line(8).isSelected && abs(line(8).frame.midY - window.midY) < 120 }
+        XCTAssertFalse(follow.exists)
+
+        // A drag is: the line being sung leaves the screen and stays away.
+        for _ in 0..<2 { app.swipeUp() }
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        XCTAssertFalse(line(8).exists && line(8).isHittable)
+        attach("lyrics-detached")
+
+        // Follow Lyrics brings it back, still the line being sung.
+        follow.tap()
+        waitUntil { line(8).exists && line(8).isHittable && abs(line(8).frame.midY - window.midY) < 120 }
+        XCTAssertTrue(line(8).isSelected, "the song didn't move")
+        waitUntil { !follow.exists }
+        attach("lyrics-following")
+
+        // And they follow again.
+        line(11).tap()
+        waitUntil { line(11).isSelected && abs(line(11).frame.midY - window.midY) < 120 }
+
+        // Another song's lyrics start out following, even if the last one's were left behind.
+        app.swipeUp()
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // This far into a song Previous first starts it over; pressed again it goes back one.
+        app.buttons["Previous"].firstMatch.tap()
+        waitUntil { app.staticTexts["0:00"].exists }
+        XCTAssertEqual(app.staticTexts["nowPlaying.title"].label, "Deep Three")
+        app.buttons["Previous"].firstMatch.tap()
+        waitUntil { app.staticTexts["nowPlaying.title"].label == "Deep Two" }
+        app.buttons["nowPlaying.next"].tap()
+        waitUntil { app.staticTexts["nowPlaying.title"].label == "Deep Three" }
+        app.buttons["nowPlaying.lyrics"].tap()
+        XCTAssertTrue(line(2).waitForExistence(timeout: 10))
+        XCTAssertFalse(follow.exists)
+    }
+
     @MainActor
     func testImportedPlaceholdersAreMatchedBeforePlayingOrSayWhyNot() throws {
         let app = launchWithFixtures()
@@ -401,6 +474,14 @@ final class PlaybackSmokeUITests: XCTestCase {
         } else {
             field.typeText(text + "\n")
         }
+    }
+
+    @MainActor
+    private func attach(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Scrolls until `element` sits wholly between the navigation bar and the mini player, dragging toward it by part

@@ -69,40 +69,42 @@ private struct SettingsToolbar: ViewModifier {
     }
 }
 
-/// The art beside the title and its details (over them at accessibility text sizes), then Play / Shuffle, so a page's
-/// first tracks show above the player on a compact phone. With an `identity` the art may be Spotify's, and then a link
+/// The art beside the title, who it's by and its details (over them at accessibility text sizes), then Play / Shuffle:
+/// short enough that a page leads with its tracks. With an `identity` the art may be Spotify's, and then a link
 /// under it says so.
 struct PageHeader: View {
     let artwork: URL?
     var identity: ArtworkIdentity?
     let title: String
     var subtitle: String?
+    /// The artists `subtitle` names that have a page: it opens it, or lists them when there are several.
+    var credits: [ArtistCredit] = []
     var detail: String?
     var isCircle = false
     var tracks: [Track]
     /// Set on playlist pages: "Download to Android" for the page's songs, under Play and Shuffle.
     var downloadKey: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openRoute) private var openRoute
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
         VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: ReefTheme.Gap.md))
-                : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.lg))
+                : AnyLayout(HStackLayout(spacing: ReefTheme.Gap.md))
             layout {
                 ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover,
                             isCircle: isCircle, provenance: $artworkMatch)
-                    .frame(width: 136, height: 136)
-                VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
+                    // A bit over a quarter of the page's width, between a thumbnail and a poster.
+                    .containerRelativeFrame(.horizontal) { width, _ in min(max(width * 0.28, 96), 132) }
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("page.title")
                     if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
+                        credit(subtitle)
                     }
                     if let detail, !detail.isEmpty {
                         Text(detail)
@@ -126,6 +128,61 @@ struct PageHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowSeparator(.hidden)
         .reefRow()
+    }
+
+    /// A playlist's details: how many songs, then what its maker says about it.
+    static func songs(_ count: Int, _ description: String?) -> String {
+        let songs = count == 1 ? "1 song" : "\(count) songs"
+        guard let description, !description.isEmpty else { return songs }
+        return "\(songs) · \(description)"
+    }
+
+    /// Who the page is by: plain words, a button to the artist's page, or a menu of them.
+    @ViewBuilder
+    private func credit(_ name: String) -> some View {
+        let linked = credits.filter { $0.id != nil }
+        if let artist = linked.first, let id = artist.id, linked.count == 1 {
+            Button {
+                openRoute(.artist(id))
+            } label: {
+                creditLabel(name, systemImage: "chevron.forward")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
+            .accessibilityHint("Opens \(artist.name)")
+        } else if !linked.isEmpty {
+            Menu {
+                ForEach(linked, id: \.self) { artist in
+                    Button(artist.name) {
+                        if let id = artist.id { openRoute(.artist(id)) }
+                    }
+                }
+            } label: {
+                creditLabel(name, systemImage: "chevron.up.chevron.down")
+            }
+            .accessibilityLabel(name)
+            .accessibilityHint("Lists the artists")
+        } else {
+            Text(name)
+                .font(.body)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func creditLabel(_ name: String, systemImage: String) -> some View {
+        HStack(spacing: ReefTheme.Gap.xs) {
+            Text(name)
+                .font(.body.weight(.medium))
+                .lineLimit(2)
+            Image(systemName: systemImage)
+                .font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(ReefTheme.accent)
+        .frame(minHeight: ReefTheme.minTap)
+        .contentShape(Rectangle())
+        // The 44 pt target reaches into the lines around it.
+        .padding(.vertical, -ReefTheme.Gap.sm)
     }
 }
 

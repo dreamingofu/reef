@@ -10,23 +10,12 @@ struct AlbumView: View {
                       failureTitle: "Album Didn't Load", retry: retry) { album in
             List {
                 PageHeader(artwork: album.thumb, identity: .album(title: album.title, artist: album.artist),
-                           title: album.title, subtitle: album.artist,
+                           title: album.title, subtitle: credit(album), credits: album.artists,
                            detail: album.year, tracks: album.tracks)
                 if album.blocked {
                     Label("You've hidden this artist.", systemImage: "eye.slash")
                         .foregroundStyle(.secondary)
                         .reefRow()
-                }
-                let artists = album.artists.filter { $0.id != nil }
-                if !artists.isEmpty {
-                    Section {
-                        ForEach(artists, id: \.self) { artist in
-                            if let id = artist.id {
-                                NavigationLink(artist.name, value: BrowseRoute.artist(id))
-                            }
-                        }
-                    }
-                    .reefRow()
                 }
                 Section(heading: "Songs") {
                     ForEach(album.tracks.indices, id: \.self) { index in
@@ -43,6 +32,12 @@ struct AlbumView: View {
         .task(id: settings.address, reload)
     }
 
+    /// The album's artist line, else the names of its credits (a partial answer can leave the line out, not the
+    /// links).
+    private func credit(_ album: AlbumPage) -> String {
+        album.artist.isEmpty ? album.artists.map(\.name).joined(separator: ", ") : album.artist
+    }
+
     private func reload() async {
         await model.load(id, using: settings.api) { [id] api in try await api.album(id) }
     }
@@ -54,6 +49,7 @@ struct AlbumView: View {
 
 struct ArtistView: View {
     @Environment(ServerSettings.self) private var settings
+    @Environment(\.openRoute) private var openRoute
     @State private var model = PageModel<ArtistPage>()
     let id: String
 
@@ -69,13 +65,12 @@ struct ArtistView: View {
                         .reefRow()
                 }
                 if !artist.songs.isEmpty {
-                    Section(heading: "Top Songs") {
+                    Section {
                         ForEach(artist.songs.indices, id: \.self) { index in
                             TrackRow(queue: artist.songs, index: index)
                         }
-                        if let list = artist.songsPlaylistID {
-                            NavigationLink("All Songs", value: BrowseRoute.remotePlaylist(list))
-                        }
+                    } header: {
+                        topSongsHeading(artist.songsPlaylistID)
                     }
                     .reefRow()
                 }
@@ -97,6 +92,27 @@ struct ArtistView: View {
         .navigationTitle("Artist")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: settings.address, reload)
+    }
+
+    /// "Top Songs", and beside it the way to all of them, so the releases follow straight after the songs.
+    private func topSongsHeading(_ list: String?) -> some View {
+        HStack {
+            ListHeading("Top Songs")
+            Spacer(minLength: ReefTheme.Gap.sm)
+            if let list {
+                Button("All Songs") {
+                    openRoute(.remotePlaylist(list))
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ReefTheme.accent)
+                .frame(minHeight: ReefTheme.minTap)
+                .contentShape(Rectangle())
+                .textCase(nil)
+                .padding(.vertical, -ReefTheme.Gap.sm)
+                .accessibilityHint("Opens every song by this artist")
+            }
+        }
+        .listRowInsets(.vertical, ReefTheme.Gap.xs)
     }
 
     @ViewBuilder
@@ -135,7 +151,8 @@ struct RemotePlaylistView: View {
                       failureTitle: "Playlist Didn't Load", retry: retry) { page in
             List {
                 PageHeader(artwork: page.thumb, title: page.title ?? "Mix", subtitle: page.author,
-                           detail: page.description, tracks: page.tracks, downloadKey: "public:\(id)")
+                           detail: PageHeader.songs(page.tracks.count, page.description),
+                           tracks: page.tracks, downloadKey: "public:\(id)")
                 Section(heading: "Songs") {
                     if page.tracks.isEmpty {
                         Text("This playlist is empty.")

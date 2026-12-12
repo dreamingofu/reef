@@ -37,8 +37,9 @@ Use 8 pt thumbnail, 12 pt cover, 16 pt control, and 20 pt card radii. Use capsul
 ## Components
 
 - Use `ShelfSection` and `CardTile` for artwork shelves, and `TrackRow` for artwork, title, artist, and actions.
-- Keep the Search field above results. Name the selected source beside its logo. Show filters where supported.
-- Keep the mini player across tabs. Its track area opens Now Playing. Use named Queue and Lyrics controls and native AirPlay. Respect Reduce Motion for artwork scaling and synced lyrics.
+- Keep the Search field above results. Use one native menu with the selected source name and logo. Show filters where supported.
+- Use one View options menu for Library sort and list or grid layout.
+- Keep the mini player across tabs. Its track area opens Now Playing. Use named Queue and Lyrics controls and native AirPlay. Timed lyrics stop following during a drag and resume with Follow Lyrics. Respect Reduce Motion for artwork scaling and synced lyrics.
 - Use `.reefProminent`, `.reefQuiet`, and `.reefIcon` for actions. Distinguish liked, queued, and downloaded. Name Android as the download destination and show recovery near errors.
 
 ## Provenance
