@@ -1,5 +1,13 @@
 # Reef — handoff notes (resume on another machine)
 
+## Personal iPhone Home · 2026-12-12
+
+- The owner's 15 Spotify screenshots guide the native layout. Keep Reef red. Pin only the initial and available filters. Search lives in the bottom bar. Find Music on empty Home focuses Search. The first screen prioritizes library shortcuts, Your top mixes and Recents. The selection in `PersonalHome.swift` excludes charts, mood tiles and generic provider shelves while keeping the shared feed available to Search.
+- `HomeHistory.swift` reads up to 50 counted plays, hidden artists and dislikes from the existing server. Recents omits restricted tracks and stays hidden if a required read fails. Artist suggestions use one eligible favorite artist when that shelf appears. Reef uses its own listening activity. No Spotify account feed, backend or playback engine changes.
+- Accepted `24ef8bc` on `dreamingofu/reef-personal-home` above artwork commit `d3d095e` for fast-forward integration into `dreamingofu/UI/UX`. In Orca Run `run_99d9fddda1e9`, task `task_6934f33b77ff`, Claude stopped at its usage limit. Owner authorized Codex worker `term_69fd18c9-d633-41b7-941d-f1c212818a7f` to finish. Worker released the worktree and simulator. Pages UI reviewed all 19 file hashes, the diff, captures and result bundles.
+- Standard iPhone 17 `A2C29F3F-589B-45A3-AFD8-090B5AA49241` on iOS 26.5 passed 474 unit and 25 distinct UI cases across runs, including two repaired UI tests. Two opt-in probes skipped. Generic simulator build passed. Evidence lives in `/tmp/reef-home-personal.OG7znl/REPORT.md` and `captures/personal-*.png`. Use confirmed-ui and capture-repair for the final header. The earlier new-ui images predate its correction.
+- Fixture verification only. No live server, hardware, audible playback or VoiceOver session. Main integration and device delivery remain with the parent.
+
 ## Spotify artwork caption removed · 2026-12-12
 
 - Owner: "remove Artwork from Spotify universally, it should never say this". On `dreamingofu/UI/UX` from `0765f14`, Task `task_b4554c46160d` / Dispatch `ctx_b8814e879370`. Local commit only: no push, install or device work.
