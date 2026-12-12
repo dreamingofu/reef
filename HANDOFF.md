@@ -2,7 +2,7 @@
 
 ## iOS artwork speed and stability · 2026-12-12
 
-- Worktree `reef-artwork-speed`, branch `dreamingofu/reef-artwork-speed`, base `d74f8eb` (the refined UI-UX screens), one local commit on top (`git log -1`), not pushed. Implemented by Claude on `5f1d525` in Task `task_395c81302ccd` / Dispatch `ctx_7e4de46e8665` (then commit `97d4b5a`), rebased in Task `task_b8dd2efdadd9` / Dispatch `ctx_98abf2140ca6`, which releases writer ownership with its report. Awaiting the coordinator's acceptance. No backend, device or layout change.
+- Worktree `reef-artwork-speed`, branch `dreamingofu/reef-artwork-speed`, base `d74f8eb` (the refined UI-UX screens), commit `4a9ab4a`, accepted and fast-forwarded into `dreamingofu/UI/UX`. Remote SHA verified. Implemented by Claude on `5f1d525` in Task `task_395c81302ccd` / Dispatch `ctx_7e4de46e8665` (then commit `97d4b5a`), rebased in Task `task_b8dd2efdadd9` / Dispatch `ctx_98abf2140ca6`, which releases writer ownership with its report. No backend, device or layout change.
 - Rebase: the one conflict was the page header in `BrowseDestination.swift`. It keeps `d74f8eb`'s relative cover size (28% of the width, 96 to 132 pt), 2 pt text spacing and artist credits, and passes the artist's page id to the art. A card row now loads its page art ahead for that header's largest size. The other views and tests merged without conflict and were read against both sides.
 - What changed (details in `ios/ARTWORK.md`):
   1. Artist photos are chosen once per `UC…` id and kept per server (`ArtistPhotos`). The artist page's photo wins, on every surface that knows the id, before Spotify's portrait by name.
