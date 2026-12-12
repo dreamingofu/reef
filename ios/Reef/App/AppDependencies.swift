@@ -29,7 +29,8 @@ final class AppDependencies {
         #if DEBUG
         if configuration.usesFixtures {
             let fixtures = FixtureTransport(server: FixtureServer(failNextDelete: configuration.fixtureDeleteFails,
-                                                                  homeDelay: configuration.fixtureSlowHome ? .seconds(6) : nil))
+                                                                  homeDelay: configuration.fixtureSlowHome ? .seconds(6) : nil,
+                                                                  newListener: configuration.fixtureNewListener))
             transport = configuration.fixtureSpotifyArtwork ? SpotifyArtworkFixtureTransport(base: fixtures) : fixtures
             engine = SimulatedMediaEngine(songSeconds: configuration.fixtureRunningClock ? 30 : nil)
             defaults = Self.fixtureDefaults()

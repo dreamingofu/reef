@@ -16,6 +16,9 @@ struct LaunchConfiguration: Sendable {
     static let deleteFailsArgument = "-ReefUITestDeleteFails"
     /// With fixtures: every answer to Home takes six seconds, so a test can leave the page first.
     static let slowHomeArgument = "-ReefUITestSlowHome"
+    /// With fixtures: a listener who has played, liked and made nothing yet, so Home's answer holds only charts, moods
+    /// and YouTube Music's shelves.
+    static let newListenerArgument = "-ReefUITestNewListener"
     /// With fixtures: time passes while a song plays, each song lasts 30 seconds and the next one follows (otherwise
     /// a song stands still).
     static let runningClockArgument = "-ReefUITestRunningClock"
@@ -28,6 +31,7 @@ struct LaunchConfiguration: Sendable {
     var fixtureSpotifyArtwork = false
     var fixtureDeleteFails = false
     var fixtureSlowHome = false
+    var fixtureNewListener = false
     var fixtureRunningClock = false
 
     static var current: LaunchConfiguration {
@@ -44,6 +48,7 @@ struct LaunchConfiguration: Sendable {
                                    fixtureSpotifyArtwork: arguments.contains(spotifyArtworkArgument),
                                    fixtureDeleteFails: arguments.contains(deleteFailsArgument),
                                    fixtureSlowHome: arguments.contains(slowHomeArgument),
+                                   fixtureNewListener: arguments.contains(newListenerArgument),
                                    fixtureRunningClock: arguments.contains(runningClockArgument))
         #else
         LaunchConfiguration(usesFixtures: false)

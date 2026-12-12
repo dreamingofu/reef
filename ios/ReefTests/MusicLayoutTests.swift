@@ -57,14 +57,17 @@ struct MusicLayoutTests {
     }
 
     @Test func homeOffersOnlyTheFiltersItHasShelvesFor() {
-        #expect(HomeFilter.available(in: nil) == [.all])
-        #expect(HomeFilter.available(in: HomeFeed(shelves: [])) == [.all])
-        let feed = HomeFeed(shelves: [shelf("moods", .moods([])), shelf("quick", .tracks([])), shelf("charts", .tracks([])),
-                                      shelf("new", .cards([]))])
-        #expect(HomeFilter.available(in: feed) == [.all, .songs, .albums, .moods], "in their own order, each once")
-        #expect(feed.shelves.filter(HomeFilter.songs.holds).map(\.id) == ["quick", "charts"])
-        #expect(feed.shelves.filter(HomeFilter.all.holds).count == 4)
-        #expect(!HomeFilter.artists.holds(feed.shelves[0]))
+        #expect(HomeFilter.available(in: PersonalHome(feed: nil)) == [.all])
+        let empty = [shelf("moods", .moods([])), shelf("quick", .tracks([])), shelf("new", .cards([]))]
+        #expect(HomeFilter.available(in: PersonalHome(feed: HomeFeed(shelves: empty))) == [.all])
+        let song = Track(id: "aaaaaaaaaa1", title: "Song", artist: "Mia")
+        let feed = HomeFeed(shelves: [shelf("quick", .tracks([song])), shelf("charts", .tracks([song])),
+                                      shelf("moods", .moods([])), shelf("new", .cards([]))])
+        let home = PersonalHome(feed: feed)
+        #expect(HomeFilter.available(in: home) == [.all, .songs])
+        #expect(home.shelves.filter(HomeFilter.songs.holds).map(\.id) == [.started])
+        #expect(home.shelves.filter(HomeFilter.all.holds).count == 1)
+        #expect(!HomeFilter.artists.holds(home.shelves[0]))
     }
 
     // MARK: - Your Library
@@ -110,6 +113,14 @@ struct MusicLayoutTests {
         navigation.select(.home)
         #expect(navigation.homePath.routes.isEmpty, "a second tap goes back to the first page")
         #expect(navigation.libraryPath.routes == [.kept])
+    }
+
+    @Test func serverChangeClearsEvenAPushedHistoryQueue() {
+        let navigation = AppNavigation()
+        navigation.open(.recents([Track(id: "nd:9", title: "Old server", artist: "Band")]))
+        #expect(navigation.homePath.routes.count == 1)
+        navigation.reset()
+        #expect(navigation.homePath.routes.isEmpty)
     }
 
     @Test func aNewPlaylistOpensInYourLibraryFromAnyTab() {

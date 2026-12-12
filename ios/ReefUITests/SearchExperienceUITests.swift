@@ -1,6 +1,6 @@
 import XCTest
 
-/// Search's pinned field in the fixture app: the tab bar never brings up the keyboard (only Home's search pill
+/// Search's pinned field in the fixture app: the tab bar never brings up the keyboard (only Find Music on an empty Home
 /// does), the query and results outlast tab switches while every entry returns to Search's first page, suggestions
 /// play and open pages with the keyboard gone, lyrics matches leave out the ordinary songs and retry on their own,
 /// and Home shows Spotify art without the Spotify mark. Screenshots are kept for review.
@@ -36,7 +36,8 @@ final class SearchExperienceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
 
         app.buttons["tab.home"].tap()
-        XCTAssertTrue(app.buttons["home.search"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home.filter.all"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["home.search"].exists)
         app.buttons["tab.search"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Popular"].exists, "every entry starts on Search's first page")
@@ -55,14 +56,16 @@ final class SearchExperienceUITests: XCTestCase {
     }
 
     @MainActor
-    func testHomesSearchPillFocusesTheField() throws {
-        let app = launch()
-        let pill = app.buttons["home.search"]
-        XCTAssertTrue(pill.waitForExistence(timeout: 10))
-        pill.tap()
+    func testFindMusicOnEmptyHomeFocusesTheField() throws {
+        let app = launch(arguments: ["-ReefUITestNewListener"])
+        let find = app.buttons["home.empty.search"]
+        XCTAssertTrue(find.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home.filter.all"].isSelected)
+        XCTAssertFalse(app.buttons["home.search"].exists)
+        find.tap()
         XCTAssertTrue(app.buttons["tab.search"].isSelected)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        attach("home-pill-focused")
+        attach("home-find-music-focused")
         // Typed without tapping the field: typeText fails unless it already has the keyboard focus.
         searchField(app).typeText("Current\n")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA2"].firstMatch.waitForExistence(timeout: 10))

@@ -75,6 +75,37 @@ enum Fixtures {
     static let likes = [
         Track(id: "fixLIKE0001", title: "Liked Fixture", artist: "Library Artist", duration: 170),
     ]
+    static let replays = [
+        Track(id: "fixREPLAY01", title: "Fixture Encore", artist: "Fixture Trio", duration: 188),
+        Track(id: "fixREPLAY02", title: "Fixture Refrain", artist: "Fixture Choir", duration: 207),
+        Track(id: "fixREPLAY03", title: "Fixture Chorus", artist: "Fixture Trio", duration: 176),
+        Track(id: "fixREPLAY04", title: "Fixture Bridge", artist: "Library Artist", duration: 231),
+    ]
+    static let olderFavorites = [
+        Track(id: "fixOLDER001", title: "Fixture Low Tide", artist: "Fixture Choir", duration: 203),
+        Track(id: "fixOLDER002", title: "Fixture Harbor", artist: "Fixture Trio", duration: 219),
+    ]
+    /// The play log, newest first: one song twice, one by a hidden artist and one marked "Not interested".
+    static let listens: [Track] = {
+        let titles = ["Night Ferry", "Salt Air", "Lanterns", "Slow Current", "Driftwood", "Pier Lights", "Undertone",
+                      "Breakers", "Cold Harbor", "Last Boat"]
+        var songs = titles.enumerated().map { index, title in
+            Track(id: "fixHEARD" + String(format: "%03d", index + 1), title: title,
+                  artist: index.isMultiple(of: 2) ? "Fixture Trio" : "Fixture Choir", duration: 200)
+        }
+        songs[0] = Track(id: "fixHEARD001", title: "Night Ferry", artist: "Fixture Band", album: "Fixture Deep",
+                         duration: 200, albumID: albumID, artists: band)
+        songs.insert(Track(id: "fixHIDDEN01", title: "Hidden Song", artist: "Fixture Hidden", duration: 200), at: 1)
+        songs.insert(Track(id: "fixNOTFOR01", title: "Not For Me", artist: "Fixture Trio", duration: 200), at: 2)
+        songs.insert(songs[0], at: 4)
+        return songs
+    }()
+    static var hiddenArtists: [[String: Any]] {
+        [["id": NSNull(), "name": "Fixture Hidden", "at": 1_761_000_000]]
+    }
+    static var dislikes: [[String: Any]] {
+        [["id": "fixNOTFOR01", "title": "Not For Me", "channel": "Fixture Trio", "at": 1_761_000_000, "until": 4_102_444_800]]
+    }
     static let importedID = "b2c3d4e5"
     /// Import placeholders: the first matches (`matched`), the second is found nowhere (404).
     static let placeholders = [
@@ -152,21 +183,42 @@ enum Fixtures {
         ]
     }
 
-    static func home(quick: [[String: Any]], liked: [[String: Any]], charts: [[String: Any]]) -> [String: Any] {
+    /// `own`: the listener's shelves too, not only the provider's charts, moods and playlists.
+    static func home(quick: [[String: Any]], replays: [[String: Any]], older: [[String: Any]], liked: [[String: Any]],
+                     charts: [[String: Any]], own: Bool = true) -> [String: Any] {
+        let provided = providerShelves(charts: charts)
+        let shelves = own ? ownShelves(quick: quick, replays: replays, older: older, liked: liked) + provided : provided
+        return ["generated_at": 1_761_000_000, "stale": false, "source": "fresh", "shelves": shelves]
+    }
+
+    private static func ownShelves(quick: [[String: Any]], replays: [[String: Any]], older: [[String: Any]],
+                                   liked: [[String: Any]]) -> [[String: Any]] {
         var shelves: [[String: Any]] = [
             ["id": "quick", "title": "Quick picks", "kind": "tracks", "items": quick],
+            ["id": "on_repeat", "title": "On repeat", "kind": "tracks", "items": replays],
             ["id": "mixed", "title": "Mixed for you", "kind": "seeds", "items": [
                 ["name": "Fixture Band", "artist_id": artistID, "seed": quick[0], "with": ["Fixture Trio"]],
+                ["name": "Fixture Choir", "artist_id": NSNull(), "seed": replays[1], "with": ["Fixture Trio", "Fixture Band"]],
+                ["name": "Library Artist", "artist_id": NSNull(), "seed": replays[3], "with": ["Fixture Choir"]],
+                ["name": "Fixture Trio", "artist_id": relatedArtistID, "seed": replays[0],
+                 "with": ["Fixture Choir", "Fixture Band", "Library Artist"]],
             ]],
+            ["id": "jump_back", "title": "Jump back in", "kind": "tracks", "items": older],
         ]
         if !liked.isEmpty {
             shelves.append(["id": "liked", "title": "Liked songs", "kind": "tracks", "items": liked])
         }
-        shelves += [
+        shelves.append(
             ["id": "top_artists", "title": "Your top artists", "kind": "artists", "items": [
                 ["name": "Fixture Band", "id": artistID, "count": 12, "cover_id": "fixAAAAAAA1"],
                 ["name": "Library Artist", "id": NSNull(), "count": 1, "cover_id": "fixKEPT0001"],
-            ]],
+            ]])
+        return shelves
+    }
+
+    /// What Home leaves to Search, and a shelf kind no app knows yet.
+    private static func providerShelves(charts: [[String: Any]]) -> [[String: Any]] {
+        [
             ["id": "ytm:new-releases", "title": "New releases", "kind": "cards", "source": "ytmusic", "items": [
                 albumCard, playlistCard, artistCard,
                 ["type": "track", "id": "fixWAVE0001", "title": "Wave One", "subtitle": "Reef Fixtures",
@@ -183,7 +235,6 @@ enum Fixtures {
             ]],
             ["id": "future", "title": "A shelf kind from a newer server", "kind": "podcasts", "items": []],
         ]
-        return ["generated_at": 1_761_000_000, "stale": false, "source": "fresh", "shelves": shelves]
     }
 
     static func album(tracks: [[String: Any]]) -> [String: Any] {

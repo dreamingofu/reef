@@ -37,6 +37,8 @@ final class FixtureServer: Sendable {
     }
 
     private struct State: Sendable {
+        /// Nothing played, liked, kept or made yet: Home has only the provider's shelves.
+        var isNewListener = false
         var likes: [Track] = Fixtures.likes
         var kept: [Track] = Fixtures.kept
         var playlists: [Playlist] = Fixtures.playlists
@@ -56,9 +58,16 @@ final class FixtureServer: Sendable {
     private let state = Mutex(State())
     private let homeDelay: Duration?
 
-    init(failNextDelete: Bool = false, homeDelay: Duration? = nil) {
+    init(failNextDelete: Bool = false, homeDelay: Duration? = nil, newListener: Bool = false) {
         self.homeDelay = homeDelay
-        state.withLock { $0.failNextDelete = failNextDelete }
+        state.withLock { state in
+            state.failNextDelete = failNextDelete
+            guard newListener else { return }
+            state.isNewListener = true
+            state.likes = []
+            state.kept = []
+            state.playlists = []
+        }
     }
 
     var requests: [Request] { state.withLock { $0.requests } }
@@ -144,8 +153,16 @@ final class FixtureServer: Sendable {
             return .ok(Fixtures.sources)
         case ("GET", "home", 1):
             return .ok(Fixtures.home(quick: Fixtures.searchSongs.map { wire($0, state) },
+                                     replays: Fixtures.replays.map { wire($0, state) },
+                                     older: Fixtures.olderFavorites.map { wire($0, state) },
                                      liked: state.likes.map { wire($0, state) },
-                                     charts: Fixtures.remoteTracks.map { wire($0, state) }))
+                                     charts: Fixtures.remoteTracks.map { wire($0, state) }, own: !state.isNewListener))
+        case ("GET", "listens", 1):
+            return .ok(state.isNewListener ? [] : Fixtures.listens.map { wire($0, state) })
+        case ("GET", "blocklist", 1):
+            return .ok(Fixtures.hiddenArtists)
+        case ("GET", "dislikes", 1):
+            return .ok(Fixtures.dislikes)
         case ("GET", "search", 1):
             if q == "broken" {
                 return .error(502, "YouTube didn't answer", hint: "Try again in a moment.")
@@ -231,7 +248,9 @@ final class FixtureServer: Sendable {
         case ("GET", "radio", 2):
             let seed = second
             guard TrackID.canonical(seed) == seed, TrackID.sourceKey(seed) == "yt" else { return .empty(404) }
-            return .ok(Fixtures.radio.map { wire($0, state) })
+            var radio = Fixtures.radio
+            if let replay = Fixtures.replays.first(where: { $0.id == seed }) { radio[0] = replay }
+            return .ok(radio.map { wire($0, state) })
         case ("GET", "history", 1):
             return .ok(state.kept.map { wire($0, state) })
         case ("DELETE", "history", 2):

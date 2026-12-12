@@ -3,7 +3,7 @@ import Foundation
 /// The Reef routes the native app uses, from `app.py`. Reads: health, home, sources, search (`/api/search`,
 /// `/api/search/all`, `/api/search/lyrics`, `/api/suggest`, `/api/link`), album / artist / playlist / mood pages,
 /// radio, kept tracks (`/api/history`), likes, local playlists, Navidrome's newest albums (`/api/library/recent`),
-/// keeps (`/api/jobs`), settings (read only), lyrics. Writes: likes, local playlists, keeps (`/api/download`,
+/// keeps (`/api/jobs`), settings, listens, hidden artists and "Not interested" songs (all read only), lyrics. Writes: likes, local playlists, keeps (`/api/download`,
 /// `/api/download/batch`) and deleting a kept copy (`DELETE /api/history/<id>`), all on the server, never the phone,
 /// placeholder matches (`/api/match`), listens and opt-in personalisation reports. The app no longer
 /// calls the service connections below (`/api/connections`, retired). Audio streams from `/api/stream/<id>` (Range-capable, played by AVPlayer; nothing is
@@ -200,6 +200,22 @@ struct ReefAPI: Sendable {
     /// Answers `ReefAPIError` 404 when the track wasn't liked.
     func unlike(_ trackID: String) async throws {
         try await sendExpectingNoContent("DELETE", "api/likes/" + Self.segment(trackID))
+    }
+
+    // MARK: - Listening history (read only)
+
+    /// The latest plays that count as listens, newest first, as logged: nothing the listener hid is left out.
+    func recentListens(limit: Int) async throws -> ListeningHistory.Listens {
+        try await get("api/listens", query: ["counted": "1", "limit": String(limit)])
+    }
+
+    func hiddenArtists() async throws -> [ListeningHistory.HiddenArtist] {
+        try await get("api/blocklist")
+    }
+
+    /// Songs marked "Not interested" in the last month, whether or not their time is over.
+    func dislikedSongs() async throws -> [ListeningHistory.DislikedSong] {
+        try await get("api/dislikes")
     }
 
     // MARK: - Local playlists

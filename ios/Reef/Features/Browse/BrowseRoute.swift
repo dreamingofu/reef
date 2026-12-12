@@ -11,4 +11,6 @@ enum BrowseRoute: Hashable, Sendable {
     case localPlaylist(String)
     case kept
     case liked
+    /// What was played lately, as Home's Recents shows it (already without what the listener hid).
+    case recents([Track])
 }

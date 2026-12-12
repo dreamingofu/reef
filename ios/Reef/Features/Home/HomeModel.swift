@@ -5,6 +5,9 @@ import Observation
 @Observable
 final class HomeModel {
     private(set) var feed: LoadState<HomeFeed> = .idle
+    /// What goes with the feed on Home itself; each loads on its own and the feed never waits for it.
+    let history = HomeHistoryModel()
+    let artist = HomeArtistModel()
     /// The mix whose radio is loading.
     private(set) var loadingMix: String?
     var message: String?

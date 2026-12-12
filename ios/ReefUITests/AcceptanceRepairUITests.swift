@@ -32,13 +32,13 @@ final class AcceptanceRepairUITests: XCTestCase {
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
         // Home came along, and asks again on return without hiding what it has.
         app.buttons["tab.home"].tap()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 3))
     }
 
     @MainActor
     func testSearchGetsTheNewServersTilesWhileItIsTheOpenTab() throws {
         let app = launch(["-ReefUITestSlowHome"])
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 20))
         app.buttons["tab.search"].tap()
         XCTAssertTrue(app.buttons["search.browse.0"].waitForExistence(timeout: 5))
         app.buttons.matching(identifier: "settings.open").allElementsBoundByIndex.first { $0.isHittable }?.tap()
@@ -186,6 +186,8 @@ final class AcceptanceRepairUITests: XCTestCase {
     /// Plays Home's first song (two more follow it) and opens the player.
     @MainActor
     private func openPlayer(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["home.filter.songs"].waitForExistence(timeout: 10))
+        app.buttons["home.filter.songs"].tap()
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
         tide.tap()
@@ -198,7 +200,7 @@ final class AcceptanceRepairUITests: XCTestCase {
 
     @MainActor
     private func openCreate(_ app: XCUIApplication) -> XCUIElement {
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         app.buttons["tab.create"].tap()
         let name = app.textFields["playlist.nameField"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))

@@ -12,7 +12,7 @@ final class MornyeLayoutUITests: XCTestCase {
     @MainActor
     func testTheMiniPlayerResumesTheSameTrackAndOpensThePlayer() throws {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["miniPlayer.playPause"].exists, "nothing is queued yet")
         let album = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(album, in: app)
@@ -52,23 +52,29 @@ final class MornyeLayoutUITests: XCTestCase {
     }
 
     @MainActor
-    func testHomeSearchPillOpensSearchWithItsFieldFocused() throws {
+    func testHomeHeaderLeavesSearchToTheBottomTab() throws {
         let app = launch()
-        let pill = app.buttons["home.search"]
-        XCTAssertTrue(pill.waitForExistence(timeout: 10))
-        pill.tap()
+        XCTAssertTrue(app.buttons["home.filter.artists"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home.filter.all"].isSelected)
+        XCTAssertTrue(app.buttons["settings.open"].firstMatch.isHittable)
+        XCTAssertFalse(app.buttons["home.search"].exists)
+        XCTAssertFalse(app.buttons["home.empty.search"].exists)
+        app.buttons["tab.search"].tap()
         XCTAssertTrue(app.buttons["tab.search"].isSelected)
         let field = app.descendants(matching: .any)["search.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        // Typed straight away, without tapping the field: typeText fails unless the field already has the
-        // keyboard focus.
+        XCTAssertTrue(app.buttons["search.browse.0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.keyboards.count, 0)
+        field.tap()
         field.typeText("Tide\n")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
     }
 
     @MainActor
-    func testHomeSearchReturnsSearchToItsFocusedFieldFromADetailPageAndAgain() throws {
-        let app = launch()
+    func testFindMusicReturnsToTheFocusedFieldFromADetailPageAndAgain() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReefUITestFixtures", "-ReefUITestNewListener"]
+        app.launch()
         app.buttons["tab.search"].tap()
         search(app, "Tide")
         let artist = app.buttons["card.UCfixtureartist000000001"].firstMatch
@@ -77,7 +83,8 @@ final class MornyeLayoutUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Popular"].waitForExistence(timeout: 10))
 
         app.buttons["tab.home"].tap()
-        app.buttons["home.search"].tap()
+        XCTAssertTrue(app.buttons["home.empty.search"].waitForExistence(timeout: 5))
+        app.buttons["home.empty.search"].tap()
         let field = app.descendants(matching: .any)["search.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Popular"].exists, "Search is back on its first page")
@@ -87,7 +94,8 @@ final class MornyeLayoutUITests: XCTestCase {
 
         // Again, with Search's query still there.
         app.buttons["tab.home"].tap()
-        app.buttons["home.search"].tap()
+        XCTAssertTrue(app.buttons["home.empty.search"].waitForExistence(timeout: 5))
+        app.buttons["home.empty.search"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         replaceText(in: field, with: "Tide")
         XCTAssertTrue(app.buttons["track.fixAAAAAAA1"].firstMatch.waitForExistence(timeout: 10))
@@ -126,21 +134,150 @@ final class MornyeLayoutUITests: XCTestCase {
     }
 
     @MainActor
+    func testPersonalHomeGridRecentsAndQueue() throws {
+        let app = launch()
+        let showAll = app.buttons["home.recents.all"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 10))
+        let playlist = app.buttons["home.tile.playlist.a1b2c3d4"]
+        XCTAssertTrue(playlist.waitForExistence(timeout: 5))
+        let recent = app.buttons["recent.fixHEARD001"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["home.tile.album.MPREfixturealbum01"].exists)
+        XCTAssertTrue(app.buttons["home.tile.artist.UCfixtureartist000000001"].exists)
+        captureDark(app, "personal-top")
+        playlist.tap()
+        XCTAssertTrue(app.navigationBars["Road Trip"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        revealAbovePlayer(showAll, in: app)
+        showAll.tap()
+        let recents = app.navigationBars["Recents"]
+        XCTAssertTrue(recents.waitForExistence(timeout: 5))
+        let first = app.buttons["track.fixHEARD001"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "track.fixHEARD001").count, 1)
+        XCTAssertLessThan(first.frame.minY, app.buttons["track.fixHEARD002"].frame.minY)
+        XCTAssertFalse(app.buttons["track.fixHIDDEN01"].exists)
+        XCTAssertFalse(app.buttons["track.fixNOTFOR01"].exists)
+        captureDark(app, "personal-recents")
+        app.buttons["track.more.fixHEARD001"].tap()
+        let go = app.buttons["Go to Album"]
+        XCTAssertTrue(go.waitForExistence(timeout: 5))
+        go.tap()
+        XCTAssertTrue(app.navigationBars["Fixture Deep"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(recents.waitForExistence(timeout: 5))
+        let last = app.buttons["track.fixHEARD010"]
+        revealAbovePlayer(last, in: app)
+        last.tap()
+        assertMiniPlayer(app, title: "Last Boat", status: "Playing")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        revealAbovePlayer(showAll, in: app)
+        showAll.tap()
+        XCTAssertTrue(recents.waitForExistence(timeout: 5))
+        app.buttons["tab.home"].tap()
+        XCTAssertTrue(recents.waitForNonExistence(timeout: 5))
+        revealAbovePlayer(recent, in: app)
+        recent.tap()
+        assertMiniPlayer(app, title: "Night Ferry", status: "Playing")
+        app.buttons["home.filter.songs"].tap()
+        let playAll = app.buttons["Play all of To get you started"]
+        XCTAssertTrue(playAll.waitForExistence(timeout: 5))
+        playAll.tap()
+        assertMiniPlayer(app, title: "Fixture Tide", status: "Playing")
+        app.staticTexts["miniPlayer.title"].tap()
+        XCTAssertTrue(app.buttons["nowPlaying.next"].waitForExistence(timeout: 5))
+        app.buttons["nowPlaying.next"].tap()
+        waitUntil { app.staticTexts["nowPlaying.title"].label == "Fixture Current" }
+    }
+
+    @MainActor
+    func testPersonalHomeMixAndArtistDiscovery() throws {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
+        let mixes = app.buttons["home.filter.mixes"]
+        XCTAssertFalse(app.buttons["home.search"].exists)
+        let top = mixes.frame.minY
+        let first = app.buttons["track.fixAAAAAAA1"].firstMatch
+        revealAbovePlayer(first, in: app)
+        captureDark(app, "personal-middle")
+        let feature = app.buttons["mix.fixREPLAY01"]
+        revealAbovePlayer(feature, in: app)
+        XCTAssertTrue(app.buttons["track.more.fixREPLAY01"].exists)
+        captureDark(app, "personal-card")
+        app.buttons["home.feature.artist"].tap()
+        XCTAssertTrue(app.navigationBars["Fixture Trio"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(feature.waitForExistence(timeout: 5))
+        feature.tap()
+        assertMiniPlayer(app, title: "Fixture Encore", status: "Playing")
+        let album = app.buttons["card.MPREfixturealbum01"].firstMatch
+        revealAbovePlayer(album, in: app)
+        XCTAssertTrue(app.buttons["Discover more from Fixture Band"].exists)
+        XCTAssertEqual(mixes.frame.minY, top, accuracy: 1)
+        captureDark(app, "personal-artists")
+        let related = app.buttons["card.UCfixtureartist000000002"].firstMatch
+        revealAbovePlayer(related, in: app)
+        XCTAssertTrue(app.buttons["More like Fixture Band"].exists)
+        revealAbovePlayer(app.buttons["home.shortcut.settings"], in: app)
+        captureDark(app, "personal-bottom")
+        for label in ["Charts", "Moods & genres", "New releases", "See all"] {
+            XCTAssertFalse(app.staticTexts[label].exists, label)
+        }
+        XCTAssertFalse(app.buttons["card.PLfixtureplaylist01"].exists)
+        XCTAssertFalse(app.buttons["track.fixWAVE0001"].exists)
+        mixes.tap()
+        XCTAssertTrue(app.buttons["mix.fixAAAAAAA1"].isHittable)
+        XCTAssertFalse(app.buttons["home.recents.all"].exists)
+        XCTAssertTrue(app.buttons["mix.fixREPLAY01"].isHittable)
+    }
+
+    @MainActor
+    func testProviderOnlyHomeStartsAtSearchAndKeepsLibraryAccess() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReefUITestFixtures", "-ReefUITestNewListener"]
+        app.launch()
+        let find = app.buttons["home.empty.search"]
+        XCTAssertTrue(find.waitForExistence(timeout: 10))
+        for label in ["Charts", "Moods & genres", "New releases", "Recents", "Your top mixes"] {
+            XCTAssertFalse(app.staticTexts[label].exists, label)
+        }
+        for id in ["home.tile.liked", "home.recents.all", "track.fixWAVE0001", "card.PLfixtureplaylist01",
+                   "home.filter.songs", "home.filter.artists", "home.filter.mixes", "home.filter.moods"] {
+            XCTAssertFalse(app.buttons[id].exists, id)
+        }
+        XCTAssertFalse(app.buttons["home.shortcut.shuffleLiked"].isEnabled)
+        captureDark(app, "personal-cold")
+        find.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab.search"].isSelected)
+        app.buttons["search.cancel"].tap()
+        let mood = app.buttons["search.browse.0"]
+        XCTAssertTrue(mood.waitForExistence(timeout: 5))
+        XCTAssertTrue(mood.label.contains("Chill"))
+        mood.tap()
+        XCTAssertTrue(app.navigationBars["Chill"].waitForExistence(timeout: 5))
+        app.buttons["tab.library"].tap()
+        XCTAssertTrue(app.buttons["library.kept"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testShortcutsOpenTheirPagesAndShuffleLikedPlaysTheLikedSongs() throws {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
-        let liked = app.buttons["home.shortcut.liked"]
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
+        let liked = app.buttons["home.tile.liked"]
         revealAbovePlayer(liked, in: app)
         liked.tap()
         XCTAssertTrue(app.navigationBars["Liked Songs"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["track.fixLIKE0001"].firstMatch.waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        revealAbovePlayer(app.buttons["home.shortcut.kept"], in: app)
         app.buttons["home.shortcut.kept"].tap()
         XCTAssertTrue(app.navigationBars["Kept Songs"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["track.fixKEPT0001"].firstMatch.waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
+        revealAbovePlayer(app.buttons["home.shortcut.settings"], in: app)
         app.buttons["home.shortcut.settings"].tap()
         XCTAssertTrue(app.textFields["server.address"].waitForExistence(timeout: 10))
         app.buttons["settings.done"].tap()
@@ -245,7 +382,7 @@ final class MornyeLayoutUITests: XCTestCase {
         let connections = NSPredicate(format: "identifier BEGINSWITH 'connection.' OR label == 'Services'")
         XCTAssertEqual(app.descendants(matching: .any).matching(connections).count, 0)
         app.buttons["settings.done"].tap()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
     }
 
     /// The full player, closed by its arrow or pulled down, leaves the same song and queue on every tab.
@@ -292,7 +429,7 @@ final class MornyeLayoutUITests: XCTestCase {
     func testCaptureMainScreensStayDarkUnderALightSystem() throws {
         XCUIDevice.shared.appearance = .light
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         captureDark(app, "home-idle")
         app.buttons["tab.search"].tap()
         XCTAssertTrue(app.staticTexts["Browse all"].waitForExistence(timeout: 10))
@@ -309,19 +446,33 @@ final class MornyeLayoutUITests: XCTestCase {
         captureDark(app, "search-playing")
 
         app.buttons["tab.home"].tap()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 5))
         captureDark(app, "home")
-        // Music first: under the one row of filters, two whole covers with their captions and a third peeking in.
+        // The grid precedes mixes and compact Recents. The next song shelf still peeks at a third cover.
+        let liked = app.buttons["home.tile.liked"].frame
+        let firstList = app.buttons["home.tile.playlist.a1b2c3d4"].frame
+        XCTAssertEqual(liked.height, 48, accuracy: 1)
+        XCTAssertEqual(liked.minX, 16, accuracy: 1)
+        XCTAssertEqual(firstList.minY, liked.minY, accuracy: 1)
+        XCTAssertEqual(firstList.minX - liked.maxX, 8, accuracy: 1)
+        XCTAssertLessThan(liked.maxY, app.staticTexts["Your top mixes"].frame.minY)
+        XCTAssertLessThan(app.buttons["mix.fixAAAAAAA1"].frame.maxY, app.staticTexts["Recents"].frame.minY)
+        XCTAssertEqual(app.buttons["recent.fixHEARD001"].frame.width, 86, accuracy: 1)
+        revealAbovePlayer(app.buttons["track.fixAAAAAAA1"].firstMatch, in: app)
+        captureDark(app, "home-songs")
         let window = app.windows.firstMatch.frame
         let filters = app.buttons["home.filter.all"].frame
         let cards = try ["fixAAAAAAA1", "fixAAAAAAA2", "fixAAAAAAA3"].map { id in
             try XCTUnwrap(app.buttons.matching(identifier: "track.\(id)").allElementsBoundByIndex.first { $0.exists }, id).frame
         }
-        XCTAssertLessThan(cards[0].minY - filters.maxY, 70, "nothing but the shelf's name comes before the covers")
+        XCTAssertGreaterThanOrEqual(cards[0].minY, filters.maxY)
+        XCTAssertLessThan(cards[0].minY - app.staticTexts["To get you started"].frame.maxY, 20)
         XCTAssertEqual(cards[0].width, 150, accuracy: 1)
-        XCTAssertEqual(cards[1].minX - cards[0].maxX, 12, accuracy: 1)
+        XCTAssertEqual(cards[1].minX - cards[0].maxX, 16, accuracy: 1)
         XCTAssertLessThanOrEqual(cards[1].maxX, window.maxX)
         XCTAssertTrue(cards[2].minX < window.maxX && cards[2].maxX > window.maxX, "the third peeks in: \(cards[2])")
+        revealAbovePlayer(app.buttons["mix.fixREPLAY01"], in: app)
+        captureDark(app, "home-feature")
         // The album shelf draws its cards (it once laid out empty inside a nested lazy stack).
         let newRelease = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(newRelease, in: app)

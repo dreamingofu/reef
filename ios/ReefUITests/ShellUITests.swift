@@ -52,20 +52,27 @@ final class ShellUITests: XCTestCase {
     @MainActor
     func testHomesFiltersComeFromWhatItHoldsAndNarrowItsShelves() throws {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         let all = app.buttons["home.filter.all"]
         XCTAssertTrue(all.isSelected)
-        for filter in ["songs", "mixes", "artists", "albums", "moods"] {
+        for filter in ["songs", "mixes", "artists"] {
             XCTAssertTrue(app.buttons["home.filter.\(filter)"].exists, filter)
         }
+        for filter in ["albums", "moods"] {
+            XCTAssertFalse(app.buttons["home.filter.\(filter)"].exists, filter)
+        }
+        app.buttons["home.filter.mixes"].tap()
+        XCTAssertTrue(app.staticTexts["Made for you"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Recents"].exists)
+        XCTAssertFalse(app.buttons["home.tile.liked"].exists)
         app.buttons["home.filter.artists"].tap()
-        XCTAssertTrue(app.staticTexts["Your top artists"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Quick picks"].exists)
+        XCTAssertTrue(app.staticTexts["Your favorite artists"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Your top mixes"].exists)
         XCTAssertTrue(app.buttons["home.filter.artists"].isSelected)
         XCTAssertFalse(all.isSelected)
         // Pinned: scrolling the shelves leaves the filters where they are.
         all.tap()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 5))
         let top = all.frame.minY
         app.swipeUp()
         XCTAssertEqual(all.frame.minY, top, accuracy: 1)
@@ -74,7 +81,7 @@ final class ShellUITests: XCTestCase {
     @MainActor
     func testCreateNamesARealPlaylistAndOpensItInTheLibrary() throws {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         app.buttons["tab.create"].tap()
         let name = app.textFields["playlist.nameField"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -97,6 +104,8 @@ final class ShellUITests: XCTestCase {
     @MainActor
     func testThePlayersMenuOpensTheAlbumOnTheTabUnderIt() throws {
         let app = launch()
+        XCTAssertTrue(app.buttons["home.filter.songs"].waitForExistence(timeout: 10))
+        app.buttons["home.filter.songs"].tap()
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         XCTAssertTrue(tide.waitForExistence(timeout: 10))
         tide.tap()
@@ -118,7 +127,7 @@ final class ShellUITests: XCTestCase {
         app.buttons["tab.home"].tap()
         XCTAssertTrue(app.navigationBars["Fixture Deep"].waitForExistence(timeout: 5))
         app.buttons["tab.home"].tap()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["To get you started"].waitForExistence(timeout: 5))
     }
 
     @MainActor

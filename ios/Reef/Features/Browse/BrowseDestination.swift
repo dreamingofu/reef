@@ -14,6 +14,7 @@ struct BrowseDestination: View {
         case .localPlaylist(let id): PlaylistDetailView(id: id)
         case .kept: KeptSongsView()
         case .liked: LikedSongsView()
+        case .recents(let tracks): RecentsView(tracks: tracks)
         }
     }
 }

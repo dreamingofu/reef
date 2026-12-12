@@ -155,12 +155,12 @@ struct SearchAndPageTests {
         let model = HomeModel()
         await model.load(using: api)
         let feed = try #require(model.feed(on: TestServers.fixture).value)
-        #expect(feed.shelves.map(\.id) == ["quick", "mixed", "liked", "top_artists", "ytm:new-releases", "charts",
-                                           "moods"])
-        guard case .cards(let cards) = feed.shelves[4].content else { Issue.record("cards"); return }
+        #expect(feed.shelves.map(\.id) == ["quick", "on_repeat", "mixed", "jump_back", "liked", "top_artists",
+                                           "ytm:new-releases", "charts", "moods"])
+        guard case .cards(let cards) = feed.shelves[6].content else { Issue.record("cards"); return }
         #expect(cards.count == 4)
         #expect(model.feed(on: TestServers.other) == .loading)
-        guard case .seeds(let seeds) = feed.shelves[1].content else { Issue.record("seeds"); return }
+        guard case .seeds(let seeds) = feed.shelves[2].content else { Issue.record("seeds"); return }
         let radio = await model.radio(for: seeds[0], using: api)
         #expect((try? radio?.get())?.map(\.id) == Fixtures.radio.map(\.id))
     }

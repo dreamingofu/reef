@@ -1,56 +1,35 @@
 import SwiftUI
 
-/// The kinds of shelves Home holds, as filters. Only those the server sent are offered.
-enum HomeFilter: String, CaseIterable, Identifiable {
-    case all, songs, mixes, artists, albums, moods
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .songs: "Songs"
-        case .mixes: "Mixes"
-        case .artists: "Artists"
-        case .albums: "Albums & Playlists"
-        case .moods: "Moods"
-        }
-    }
-
-    func holds(_ shelf: HomeShelf) -> Bool {
-        switch (self, shelf.content) {
-        case (.all, _), (.songs, .tracks), (.mixes, .seeds), (.artists, .artists), (.albums, .cards), (.moods, .moods):
-            true
-        default:
-            false
-        }
-    }
-
-    /// All, then every kind `feed` has a shelf of.
-    static func available(in feed: HomeFeed?) -> [HomeFilter] {
-        let shelves = feed?.shelves ?? []
-        return allCases.filter { filter in filter == .all || shelves.contains(where: filter.holds) }
-    }
-}
-
-/// Music first: the pinned row of Reef's initial, the filters and Search, then the server's shelves, covers leading.
+/// The listener's own music: Reef's initial and filters stay pinned above the shortcuts and personal
+/// shelves (`PersonalHome`). What isn't theirs (charts, moods, YouTube Music's shelves) is Search's.
 struct HomeView: View {
     @Environment(ServerSettings.self) private var settings
+    @Environment(LibraryModel.self) private var library
+    @Environment(PlaylistStore.self) private var playlists
     @Environment(\.openSearch) private var openSearch
     @Bindable var model: HomeModel
     @State private var picked = HomeFilter.all
 
     var body: some View {
-        let feed = model.feed(on: settings.address)
-        let filters = HomeFilter.available(in: feed.value)
-        // A kind the server no longer sends (or another server's) shows everything again.
+        let server = settings.address
+        let feed = model.feed(on: server)
+        let history = model.history.history(on: server)
+        let home = personalHome(feed.value, history: history.value)
+        let filters = HomeFilter.available(in: home)
+        // A kind Home no longer has (or another server's) shows everything again.
         let filter = filters.contains(picked) ? picked : .all
         ScrollViewReader { proxy in
             ScrollView {
                 // One lazy stack for the shelves: a lazy stack nested in another stack can measure a sideways shelf as
                 // empty.
                 LazyVStack(alignment: .leading, spacing: 28) {
-                    shelves(feed, filter: filter)
+                    if filter == .all {
+                        HomeTileGrid(tiles: tiles(home))
+                    }
+                    shelves(feed, home: home, historyIsPending: history.isPending, filter: filter)
+                    if filter == .all {
+                        HomeShortcuts(feed: feed.value)
+                    }
                 }
                 .id("home.top")
                 .padding(.top, ReefTheme.Gap.sm)
@@ -68,9 +47,34 @@ struct HomeView: View {
         .reefCanvas()
         .navigationTitle("Home")
         .toolbarVisibility(.hidden, for: .navigationBar)
-        // Fresh on every return; the load itself is the model's, so it goes on when the page is left.
-        .onAppear { model.refresh(using: settings.api) }
+        // Fresh on every return; the loads are the models', so they go on when the page is left.
+        .onAppear {
+            model.artist.retryIfFailed()
+            model.refresh(using: settings.api)
+            model.history.load(using: settings.api)
+        }
+        .onChange(of: home.seed?.id, initial: true) {
+            model.artist.discardUnlessCurrent(home.seed, on: server)
+        }
+        // The grid is made of the Library's lists, which that tab may not have loaded yet.
+        .task(id: server) { await loadLibrary(refreshing: false) }
         .errorAlert($model.message)
+    }
+
+    private func personalHome(_ feed: HomeFeed?, history: ListeningHistory?) -> PersonalHome {
+        let server = settings.address
+        var recents: [Track] = []
+        if let feed, let history {
+            recents = history.songs(in: feed) { library.isKept($0, on: server) }
+        }
+        let home = PersonalHome(feed: feed, recents: recents)
+        guard let page = model.artist.page(of: home.seed, on: server) else { return home }
+        return PersonalHome(feed: feed, recents: recents, artist: page)
+    }
+
+    private func tiles(_ home: PersonalHome) -> [HomeTile] {
+        HomeTile.collect(hasLikes: library.liked(on: settings.address).value?.isEmpty == false,
+                         playlists: playlists.summaries(on: settings.address).value ?? [], home: home)
     }
 
     private func header(_ filters: [HomeFilter], selected: HomeFilter) -> some View {
@@ -88,47 +92,32 @@ struct HomeView: View {
                 }
             }
             .scrollIndicators(.hidden)
-            Button("Search", systemImage: "magnifyingglass", action: openSearch)
-                .labelStyle(.iconOnly)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .buttonStyle(.reefIcon)
-                .accessibilityHint("Opens Search, ready to type")
-                .accessibilityIdentifier("home.search")
-                .padding(.trailing, 6)
         }
         .padding(.vertical, ReefTheme.Gap.xs)
         .background(ReefTheme.canvas)
     }
 
-    /// The server's shelves. The shortcuts come after the first two (or alone, while there are none).
     @ViewBuilder
-    private func shelves(_ state: LoadState<HomeFeed>, filter: HomeFilter) -> some View {
+    private func shelves(_ state: LoadState<HomeFeed>, home: PersonalHome, historyIsPending: Bool,
+                         filter: HomeFilter) -> some View {
         switch state {
         case .idle, .loading:
-            ProgressView("Loading Home")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, ReefTheme.Gap.xl)
-            HomeShortcuts(feed: nil)
+            loading
         case .failed(let message):
             LoadFailedView(title: "Home Didn't Load", message: message, isPage: false, retry: retry)
-            HomeShortcuts(feed: nil)
-        case .loaded(let feed) where feed.shelves.isEmpty:
-            ContentUnavailableView("Nothing Here Yet", systemImage: "house",
-                                   description: Text("Play and like a few songs, and Home fills up."))
-            HomeShortcuts(feed: feed)
         case .loaded(let feed):
-            let shown = feed.shelves.filter(filter.holds)
-            // Songs lead as covers once; further song shelves are rows.
-            let covers = feed.shelves.first { HomeFilter.songs.holds($0) }?.id
-            ForEach(shown) { shelf in
-                HomeShelfView(shelf: shelf, model: model, showsRows: shelf.id != covers)
-                if filter == .all, shelf.id == (shown.count > 1 ? shown[1] : shown[0]).id {
-                    HomeShortcuts(feed: feed)
+            if home.shelves.isEmpty {
+                if historyIsPending {
+                    loading
+                } else {
+                    coldStart
                 }
             }
+            ForEach(home.shelves.filter(filter.holds)) { shelf in
+                HomeShelfView(shelf: shelf, model: model)
+            }
             if feed.stale {
-                Label("More shelves are on their way.", systemImage: "clock")
+                Label("Home is still updating.", systemImage: "clock")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
@@ -136,8 +125,47 @@ struct HomeView: View {
         }
     }
 
+    private var loading: some View {
+        ProgressView("Loading Home")
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, ReefTheme.Gap.xl)
+    }
+
+    /// Nothing of the listener's yet: what fills Home and a way to start, never somebody else's music in its place.
+    private var coldStart: some View {
+        ContentUnavailableView {
+            Label("Home Starts With What You Play", systemImage: "music.note.house")
+        } description: {
+            Text("Play and like a few songs, and your mixes, recents and favorite artists show up here.")
+        } actions: {
+            Button("Find Music", action: openSearch)
+                .buttonStyle(.reefProminent)
+                .accessibilityHint("Opens Search, ready to type")
+                .accessibilityIdentifier("home.empty.search")
+        }
+    }
+
+    // MARK: - Loading
+
+    /// The lists behind the grid; unless `refreshing`, only those that aren't here.
+    private func loadLibrary(refreshing: Bool) async {
+        let api = settings.api
+        let needsSongs = refreshing || library.liked(on: api.server).value == nil
+        let needsLists = refreshing || playlists.summaries(on: api.server).value == nil
+        async let songs: Void? = needsSongs ? library.load(using: api) : nil
+        async let lists: Void? = needsLists ? playlists.loadList(using: api) : nil
+        _ = await (songs, lists)
+    }
+
     private func reload() async {
-        await model.load(using: settings.api)
+        let api = settings.api
+        let history = model.history.load(using: api)
+        async let lists: Void = loadLibrary(refreshing: true)
+        await model.load(using: api)
+        await history.value
+        _ = await lists
+        guard api.server == settings.address else { return }
+        model.artist.reload(PersonalHome(feed: model.feed(on: api.server).value).seed, using: api)
     }
 
     private func retry() {
@@ -145,8 +173,97 @@ struct HomeView: View {
     }
 }
 
-/// Four shortcuts into what Reef already does: the liked and kept lists, a shuffled play of the liked songs, and the
-/// server's settings. Under Home's leading shelves.
+// MARK: - The grid
+
+/// Up to eight compact shortcuts, two to a row (one at accessibility text sizes).
+private struct HomeTileGrid: View {
+    let tiles: [HomeTile]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if !tiles.isEmpty {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: ReefTheme.Gap.sm),
+                                count: typeSize.isAccessibilitySize ? 1 : 2)
+            LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {
+                ForEach(tiles) { HomeTileLink(tile: $0) }
+            }
+            .padding(.horizontal)
+        }
+    }
+}
+
+/// One of the listener's collections, albums or artists: its art, then its name; it opens its page.
+private struct HomeTileLink: View {
+    @Environment(ServerSettings.self) private var settings
+    let tile: HomeTile
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    var body: some View {
+        NavigationLink(value: tile.route) {
+            CompactTile(title: tile.title) { art }
+        }
+        .buttonStyle(.plain)
+        .spotifyArtworkAccessibility(artworkMatch)
+        .accessibilityIdentifier("home.tile.\(tile.id)")
+        .contextMenu {
+            SpotifyArtworkMenuSection(match: artworkMatch)
+        }
+    }
+
+    @ViewBuilder
+    private var art: some View {
+        switch tile {
+        case .liked:
+            CollectionArt(kind: .liked, cornerRadius: 0)
+        case .playlist(let playlist):
+            ArtworkView(url: cover(playlist.coverTrackID), cornerRadius: 0)
+        case .album(_, let title, let song):
+            ArtworkView(url: cover(song.id), identity: .album(title: title, artist: song.artist), cornerRadius: 0,
+                        provenance: $artworkMatch)
+        case .artist(let artist):
+            ArtworkView(url: cover(artist.coverTrackID), identity: .artist(artist.name), artist: .tile(artist.id),
+                        isCircle: true, provenance: $artworkMatch)
+                .padding(2)
+        }
+    }
+
+    private func cover(_ trackID: String?) -> URL? {
+        trackID.flatMap { settings.api.artworkURL(for: $0, size: ArtworkSize.row) }
+    }
+}
+
+/// Small art flush to the left, then a name of up to two lines, on a matte tile.
+private struct CompactTile<Art: View>: View {
+    let title: String
+    @ViewBuilder let art: () -> Art
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private let side: CGFloat = 48
+
+    var body: some View {
+        HStack(spacing: ReefTheme.Gap.sm) {
+            art()
+                .frame(width: side, height: side)
+            Text(title)
+                .font(.footnote.bold())
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.leading)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                // Two lines of the larger text sizes still fit the tile.
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+        }
+        .padding(.trailing, ReefTheme.Gap.xs)
+        .frame(maxWidth: .infinity, minHeight: side)
+        .background(ReefTheme.fill)
+        .clipShape(RoundedRectangle(cornerRadius: ReefTheme.Radius.cover, style: .continuous))
+        .opacity(isEnabled ? 1 : 0.5)
+        .contentShape(Rectangle())
+    }
+}
+
+/// At the foot of Home, after the music: the kept songs, a shuffled play of the liked ones and the server's settings.
 struct HomeShortcuts: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
@@ -167,15 +284,9 @@ struct HomeShortcuts: View {
         VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
             SectionTitle("Shortcuts")
             LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {
-                ShortcutTile(title: "Liked Songs", art: .liked) {
-                    openRoute(.liked)
-                }
-                .accessibilityIdentifier("home.shortcut.liked")
-                ShortcutTile(title: "Kept Songs", art: .kept) {
-                    openRoute(.kept)
-                }
-                .accessibilityIdentifier("home.shortcut.kept")
-                ShortcutTile(title: "Shuffle Liked", art: .shuffle) {
+                tile("Kept Songs", .kept) { openRoute(.kept) }
+                    .accessibilityIdentifier("home.shortcut.kept")
+                tile("Shuffle Liked", .shuffle) {
                     guard let start = liked.indices.randomElement() else { return }
                     playback.setShuffle(true)
                     playback.play(liked, startingAt: start)
@@ -183,138 +294,186 @@ struct HomeShortcuts: View {
                 .disabled(liked.isEmpty)
                 .accessibilityHint(liked.isEmpty ? "Like a few songs first" : "Plays your liked songs shuffled")
                 .accessibilityIdentifier("home.shortcut.shuffleLiked")
-                ShortcutTile(title: "Server & Services", art: .server, action: openSettings)
+                tile("Server & Services", .server, action: openSettings)
                     .accessibilityIdentifier("home.shortcut.settings")
             }
         }
         .padding(.horizontal)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Shortcuts")
-        // Shuffle Liked needs the liked list; the Library tab may not have loaded it yet.
-        .task(id: settings.address) {
-            if library.liked(on: settings.address).value == nil {
-                await library.load(using: settings.api)
-            }
-        }
     }
-}
 
-/// One shortcut: its mark as a small cover, then its name, on a matte tile.
-private struct ShortcutTile: View {
-    let title: String
-    let art: CollectionArt.Kind
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
+    private func tile(_ title: String, _ art: CollectionArt.Kind, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: ReefTheme.Gap.sm) {
-                CollectionArt(kind: art, cornerRadius: 0)
-                    .frame(width: 52, height: 52)
-                Text(title)
-                    .font(.footnote.bold())
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(ReefTheme.fill)
-            .clipShape(RoundedRectangle(cornerRadius: ReefTheme.Radius.cover, style: .continuous))
-            .opacity(isEnabled ? 1 : 0.5)
-            .contentShape(Rectangle())
+            CompactTile(title: title) { CollectionArt(kind: art, cornerRadius: 0) }
         }
         .buttonStyle(.plain)
     }
 }
 
-/// One Home shelf, drawn by its kind.
+// MARK: - Shelves
+
+/// One of Home's shelves, drawn by its kind.
 struct HomeShelfView: View {
-    @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
-    let shelf: HomeShelf
+    @Environment(PlaybackController.self) private var playback
+    let shelf: PersonalHome.Shelf
     let model: HomeModel
-    /// Songs as rows, three to a column, instead of covers.
-    var showsRows = false
 
     var body: some View {
         switch shelf.content {
-        case .tracks(let tracks) where showsRows:
-            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
-                ShelfHeading(title: shelf.title, subtitle: subtitle) { songActions(tracks) }
-                SongColumns(tracks: tracks)
+        case .mixes(let mixes):
+            CardRow {
+                heading
+            } cards: {
+                ForEach(mixes, id: \.self) { MixCard(mix: $0, model: model) }
             }
-        case .tracks(let tracks):
-            ShelfSection(title: shelf.title, subtitle: subtitle) {
-                songActions(tracks)
-            } content: {
+        case .recents(let tracks):
+            CardRow {
+                ShelfHeading(title: shelf.title) {
+                    if tracks.count > PersonalHome.recentsShown {
+                        showAll(tracks)
+                    }
+                }
+            } cards: {
+                ForEach(tracks.prefix(PersonalHome.recentsShown).indices, id: \.self) { index in
+                    RecentCard(queue: tracks, index: index)
+                }
+            }
+        case .covers(let tracks):
+            CardRow {
+                ShelfHeading(title: shelf.title, subtitle: shelf.subtitle) { playAll(tracks) }
+            } cards: {
                 ForEach(tracks.indices, id: \.self) { index in
                     TrackCard(queue: tracks, index: index)
                 }
             }
-        case .cards(let cards):
-            let queue = cards.compactMap(\.track)
-            ShelfSection(title: shelf.title, subtitle: subtitle) {
-                ForEach(cards) { card in
-                    BrowseCardLink(card: card, queue: queue, shelf: cards)
-                }
+        case .songs(let tracks):
+            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+                ShelfHeading(title: shelf.title, subtitle: shelf.subtitle) { playAll(tracks) }
+                SongColumns(tracks: tracks)
+            }
+        case .feature(let mix):
+            VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+                heading
+                FeaturedMixCard(mix: mix, model: model)
+                    .padding(.horizontal)
             }
         case .artists(let artists):
-            ShelfSection(title: shelf.title) {
-                ForEach(artists, id: \.self) { artist in
-                    TopArtistCard(artist: artist)
-                }
+            CardRow {
+                heading
+            } cards: {
+                ForEach(artists, id: \.self) { TopArtistCard(artist: $0) }
             }
-        case .seeds(let seeds):
-            ShelfSection(title: shelf.title, subtitle: "Radio from artists you play") {
-                ForEach(seeds, id: \.self) { mix in
-                    MixCard(mix: mix, model: model)
-                }
+            // Fetch a single page only when the artist shelf comes into view.
+            .task(id: artists.first { $0.id != nil }?.id) {
+                guard !Task.isCancelled else { return }
+                model.artist.load(artists.first { $0.id != nil }, using: settings.api)
             }
-        case .moods(let tiles):
-            ShelfSection(title: shelf.title) {
-                ForEach(tiles, id: \.self) { tile in
-                    NavigationLink(value: tile.route) {
-                        CardTile(artwork: tile.art, title: tile.label)
-                    }
-                    .buttonStyle(.plain)
-                }
+        case .releases(let cards, let artist):
+            CardRow {
+                ArtistHeading(lead: shelf.subtitle ?? "", name: shelf.title, artist: artist)
+            } cards: {
+                ForEach(cards) { BrowseCardLink(card: $0, artist: artist.name, shelf: cards) }
             }
-        case .unsupported:
-            EmptyView()
+        case .related(let cards, let artist):
+            CardRow {
+                ArtistHeading(lead: shelf.subtitle ?? "", name: shelf.title, artist: artist)
+            } cards: {
+                ForEach(cards) { BrowseCardLink(card: $0, shelf: cards) }
+            }
         }
     }
 
-    private var subtitle: String? {
-        shelf.source == "ytmusic" ? "From YouTube Music" : nil
+    private var heading: some View {
+        ShelfHeading(title: shelf.title, subtitle: shelf.subtitle) { EmptyView() }
     }
 
-    /// Beside a song shelf's name: its whole playlist when it has one, and Play.
-    private func songActions(_ tracks: [Track]) -> some View {
-        HStack(spacing: 0) {
-            if let list = shelf.playlistID {
-                NavigationLink(value: BrowseRoute.remotePlaylist(list)) {
-                    Text("See all")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(ReefTheme.muted)
-                        .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            Button("Play All", systemImage: "play.circle") {
-                playback.play(tracks, startingAt: 0)
-            }
-            .labelStyle(.iconOnly)
-            .font(.title2)
-            .foregroundStyle(ReefTheme.muted)
-            .buttonStyle(.reefIcon)
-            .accessibilityLabel("Play all of \(shelf.title)")
+    private func showAll(_ tracks: [Track]) -> some View {
+        NavigationLink(value: BrowseRoute.recents(tracks)) {
+            Text("Show all")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(ReefTheme.muted)
+                .frame(minWidth: ReefTheme.minTap, minHeight: ReefTheme.minTap)
+                .contentShape(Rectangle())
         }
-        // The 44 pt targets reach into the space around the heading instead of pushing the songs down.
+        .buttonStyle(.plain)
+        .padding(.vertical, -ReefTheme.Gap.sm)
+        .accessibilityLabel("Show all recents")
+        .accessibilityIdentifier("home.recents.all")
+    }
+
+    /// Beside a song shelf's name.
+    private func playAll(_ tracks: [Track]) -> some View {
+        Button("Play All", systemImage: "play.circle") {
+            playback.play(tracks, startingAt: 0)
+        }
+        .labelStyle(.iconOnly)
+        .font(.title2)
+        .foregroundStyle(ReefTheme.muted)
+        .buttonStyle(.reefIcon)
+        .accessibilityLabel("Play all of \(shelf.title)")
+        // The 44 pt target reaches into the space around the heading instead of pushing the songs down.
         .padding(.vertical, -ReefTheme.Gap.sm)
         .padding(.trailing, -10)
+    }
+}
+
+/// A heading over a sideways row of cards.
+private struct CardRow<Heading: View, Cards: View>: View {
+    @ViewBuilder let heading: () -> Heading
+    @ViewBuilder let cards: () -> Cards
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+            heading()
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: ReefTheme.Gap.lg) {
+                    cards()
+                }
+                .padding(.horizontal)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
+/// Whose shelf it is: their portrait, a few small words and their name; it opens their page.
+private struct ArtistHeading: View {
+    let lead: String
+    let name: String
+    let artist: ArtistPage
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    var body: some View {
+        NavigationLink(value: BrowseRoute.artist(artist.id)) {
+            HStack(spacing: ReefTheme.Gap.md) {
+                ArtworkView(url: artist.thumb, identity: .artist(artist.name), artist: .page(artist), isCircle: true,
+                            provenance: $artworkMatch)
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lead)
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                    Text(name)
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(lead) \(name)")
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityHint("Opens the artist")
+        .spotifyArtworkAccessibility(artworkMatch)
+        .contextMenu {
+            SpotifyArtworkMenuSection(match: artworkMatch)
+        }
+        .padding(.horizontal)
     }
 }
 
@@ -354,14 +513,13 @@ struct TopArtistCard: View {
     @State private var artworkMatch: SpotifyArtworkMatch?
 
     var body: some View {
-        NavigationLink(value: artist.id.map(BrowseRoute.artist) ?? .search(artist.name)) {
+        NavigationLink(value: artist.route) {
             CardTile(artwork: artist.coverTrackID.flatMap { settings.api.artworkURL(for: $0, size: ArtworkSize.card) },
-                     identity: .artist(artist.name), artist: .tile(artist.id),
-                     title: artist.name,
-                     subtitle: artist.count == 1 ? "1 play" : "\(artist.count) plays",
-                     isCircle: true, provenance: $artworkMatch)
+                     identity: .artist(artist.name), artist: .tile(artist.id), title: artist.name, isCircle: true,
+                     provenance: $artworkMatch)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("home.artist.\(artist.id ?? artist.name)")
         .contextMenu {
             SpotifyArtworkMenuSection(match: artworkMatch)
         }
@@ -400,7 +558,93 @@ struct TrackCard: View {
     }
 }
 
-/// "Mixed for you": starts the seed's radio.
+/// A song played lately, small: it plays again, the ones played before it after it.
+private struct RecentCard: View {
+    @Environment(PlaybackController.self) private var playback
+    @Environment(ServerSettings.self) private var settings
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let queue: [Track]
+    let index: Int
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    private var track: Track { queue[index] }
+
+    var body: some View {
+        let side: CGFloat = typeSize.isAccessibilitySize ? 150 : 86
+        Button {
+            playback.play(queue, startingAt: index)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                ArtworkView(url: artwork(track), identity: .track(track), cornerRadius: ReefTheme.Radius.cover,
+                            provenance: $artworkMatch) {
+                    queue.following(index, limit: ArtworkPreload.cardCount).map {
+                        ArtworkPreload(url: artwork($0), identity: .track($0))
+                    }
+                }
+                .frame(width: side, height: side)
+                .padding(.bottom, ReefTheme.Gap.xs)
+                Text(track.title.isEmpty ? "Untitled" : track.title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                if !track.artist.isEmpty {
+                    Text(track.artist)
+                        .font(.footnote)
+                        .foregroundStyle(ReefTheme.muted)
+                }
+            }
+            .lineLimit(1)
+            .frame(width: side, alignment: .leading)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("recent.\(track.id)")
+        .accessibilityHint("Plays this song")
+        .spotifyArtworkAccessibility(artworkMatch)
+        .contextMenu {
+            TrackActions(track: track)
+            SpotifyArtworkMenuSection(match: artworkMatch)
+        }
+    }
+
+    private func artwork(_ track: Track) -> URL? {
+        settings.api.artworkURL(for: track.id, size: ArtworkSize.row)
+    }
+}
+
+/// Everything in Recents, on its own page.
+struct RecentsView: View {
+    let tracks: [Track]
+
+    var body: some View {
+        List(tracks.indices, id: \.self) { index in
+            TrackRow(queue: tracks, index: index)
+                .reefRow()
+        }
+        .reefList()
+        .navigationTitle("Recents")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Starts a mix's radio, for both of its cards.
+private struct MixStarter {
+    let mix: MixSeed
+    let model: HomeModel
+    let settings: ServerSettings
+    let playback: PlaybackController
+
+    @MainActor
+    func callAsFunction() {
+        let api = settings.api
+        let revision = playback.commandRevision
+        Task {
+            await model.startMix(mix, using: api, playback: playback, revision: revision) { settings.address }
+        }
+    }
+}
+
+/// One of "Your top mixes": starts the seed's radio.
 struct MixCard: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(ServerSettings.self) private var settings
@@ -408,7 +652,9 @@ struct MixCard: View {
     let model: HomeModel
 
     var body: some View {
-        Button(action: start) {
+        Button {
+            MixStarter(mix: mix, model: model, settings: settings, playback: playback)()
+        } label: {
             CardTile(artwork: settings.api.artworkURL(for: mix.seed.id, size: ArtworkSize.card),
                      title: "\(mix.name) Mix",
                      subtitle: mix.with.isEmpty ? "From “\(mix.seed.title)”" : "With \(mix.with.joined(separator: ", "))")
@@ -425,12 +671,81 @@ struct MixCard: View {
         .accessibilityLabel("Start radio: \(mix.name) mix")
         .accessibilityIdentifier("mix.\(mix.seed.id)")
     }
+}
 
-    private func start() {
-        let api = settings.api
-        let revision = playback.commandRevision
-        Task {
-            await model.startMix(mix, using: api, playback: playback, revision: revision) { settings.address }
+/// "Made for you": one mix across the page, on its cover's colour, with Play and the menu of the song it starts from.
+private struct FeaturedMixCard: View {
+    @Environment(PlaybackController.self) private var playback
+    @Environment(ServerSettings.self) private var settings
+    let mix: MixSeed
+    let model: HomeModel
+    @State private var tint: ArtworkTint?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ReefTheme.Gap.md) {
+            HStack(alignment: .top, spacing: ReefTheme.Gap.md) {
+                let credit = mix.seed.artists.first { $0.name.nameKey == mix.name.nameKey }
+                NavigationLink(value: credit?.id.map(BrowseRoute.artist) ?? .search(mix.name)) {
+                    ArtworkView(url: settings.api.artworkURL(for: mix.seed.id, size: ArtworkSize.card),
+                                cornerRadius: ReefTheme.Radius.cover, tint: $tint)
+                        .frame(width: 88, height: 88)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Explore \(mix.name)")
+                .accessibilityIdentifier("home.feature.artist")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(mix.name) Mix")
+                        .font(.callout.bold())
+                        .foregroundStyle(.white)
+                    Text("Radio from “\(mix.seed.title)”")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .lineLimit(3)
+                Spacer(minLength: 0)
+                TrackMenu(track: mix.seed)
+                    .tint(.white)
+                    // The glyph, not its 44 pt frame, stands in the card's corner.
+                    .padding(.top, -ReefTheme.Gap.md)
+                    .padding(.trailing, -ReefTheme.Gap.sm)
+            }
+            HStack(alignment: .bottom, spacing: ReefTheme.Gap.md) {
+                if !mix.with.isEmpty {
+                    Text("With \(mix.with.formatted(.list(type: .and)))")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                play
+            }
         }
+        .padding(ReefTheme.Gap.lg)
+        .background(tint?.color ?? ReefTheme.surface,
+                    in: RoundedRectangle(cornerRadius: ReefTheme.Radius.card, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.feature")
+    }
+
+    private var play: some View {
+        Button {
+            MixStarter(mix: mix, model: model, settings: settings, playback: playback)()
+        } label: {
+            Group {
+                if model.loadingMix == mix.seed.id {
+                    ProgressView()
+                        .tint(.black)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.title3)
+                        .foregroundStyle(.black)
+                }
+            }
+            .frame(width: 48, height: 48)
+            .background(.white, in: Circle())
+        }
+        .buttonStyle(.reefIcon(width: 48, height: 48))
+        .accessibilityLabel("Start radio: \(mix.name) mix")
+        .accessibilityIdentifier("mix.\(mix.seed.id)")
     }
 }

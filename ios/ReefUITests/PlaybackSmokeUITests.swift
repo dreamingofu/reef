@@ -12,7 +12,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testHomeAlbumPlaysAndTheMiniPlayerSurvivesEveryRoute() throws {
         let app = launchWithFixtures()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
 
         let album = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(album, in: app)
@@ -58,6 +58,8 @@ final class PlaybackSmokeUITests: XCTestCase {
         // A Home song card replaces the queue.
         let tide = app.buttons["track.fixAAAAAAA1"].firstMatch
         scrollTo(tide, in: app, up: false)
+        // A visible sliver can pass isHittable while the center tap lands on a pinned bar.
+        revealAbovePlayer(tide, in: app)
         tide.tap()
         assertMiniPlayer(app, title: "Fixture Tide", status: "Playing", playPause: "Pause")
     }
@@ -354,7 +356,7 @@ final class PlaybackSmokeUITests: XCTestCase {
     @MainActor
     func testDraggingTheLyricsDetachesThemUntilFollowLyrics() throws {
         let app = launchWithFixtures()
-        XCTAssertTrue(app.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         let album = app.buttons["card.MPREfixturealbum01"].firstMatch
         revealAbovePlayer(album, in: app)
         album.tap()
@@ -452,7 +454,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         // A plain fixture launch starts empty: sessions never leak between test launches.
         again.terminate()
         let fresh = launchWithFixtures()
-        XCTAssertTrue(fresh.staticTexts["Quick picks"].waitForExistence(timeout: 10))
+        XCTAssertTrue(fresh.staticTexts["Your top mixes"].waitForExistence(timeout: 10))
         XCTAssertFalse(fresh.staticTexts["miniPlayer.title"].exists, "nothing is queued, so no player")
         XCTAssertFalse(fresh.buttons["miniPlayer.playPause"].exists)
     }
