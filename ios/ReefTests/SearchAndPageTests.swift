@@ -1,0 +1,194 @@
+import Foundation
+import Testing
+@testable import Reef
+
+/// Search routing and staleness, pages that drop answers for a page or server the listener left, Home.
+@MainActor
+struct SearchAndPageTests {
+    private let gated = GatedTransport()
+    private let host = ServerAddress("https://g.test")!
+
+    private var gatedAPI: ReefAPI { ReefAPI(server: host, transport: gated) }
+
+    private static func ids(_ state: LoadState<SearchResults>) -> [String]? {
+        guard case .loaded(.tracks(let tracks)) = state else { return nil }
+        return tracks.map(\.id)
+    }
+
+    private static func rows(_ id: String) -> String {
+        #"[{"id":"nd:\#(id)","title":"\#(id)"}]"#
+    }
+
+    @Test func eachRequestUsesItsRoute() async {
+        let server = FixtureServer()
+        let api = ReefAPI(server: TestServers.fixture, transport: FixtureTransport(server: server))
+        let model = SearchModel()
+        let cases: [(SearchRequest, String)] = [
+            (SearchRequest(query: "x", source: "yt", filter: .all), "/api/search/all"),
+            (SearchRequest(query: "x", source: "yt", filter: .songs), "/api/search?q=x&src=yt"),
+            (SearchRequest(query: "x", source: "yt", filter: .videos), "/api/search?filter=videos&q=x"),
+            (SearchRequest(query: "x", source: "yt", filter: .artists), "/api/search?filter=artists&q=x"),
+            // Filters are YouTube's: another source searches songs, whatever the filter says.
+            (SearchRequest(query: "x", source: "mc", filter: .albums), "/api/search?q=x&src=mc"),
+            (SearchRequest(query: "x", source: nil, filter: .all), "/api/search?q=x"),
+            (SearchRequest(query: "https://youtu.be/NOMa56y_Was", source: "mc", filter: .albums), "/api/link"),
+        ]
+        for (request, route) in cases {
+            await model.runSearch(request, using: api)
+            let last = server.requests.last
+            let query = last?.query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&") ?? ""
+            let actual = route.contains("?") ? "\(last?.path ?? "")?\(query)" : last?.path ?? ""
+            #expect(actual == route, "\(request)")
+            #expect(model.state(for: request, on: TestServers.fixture).isLoaded, "\(request)")
+        }
+        await model.runSearch(cases[3].0, using: api)
+        guard case .loaded(.cards(let cards)) = model.state(for: cases[3].0, on: TestServers.fixture) else {
+            Issue.record("cards")
+            return
+        }
+        #expect(cards.map(\.route) == [.artist(Fixtures.artistID)])
+    }
+
+    @Test func anOlderQueryNeverReplacesTheNewer() async {
+        let model = SearchModel()
+        let old = SearchRequest(query: "old", source: "nd", filter: .all)
+        let new = SearchRequest(query: "new", source: "nd", filter: .all)
+        let api = gatedAPI
+        let first = Task { await model.runSearch(old, using: api) }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.runSearch(new, using: api) }
+        #expect(await gated.waitForRequests(2))
+        #expect(model.state(for: old, on: host) == .loading)
+        #expect(gated.succeed(host: "g.test", path: "/api/search", body: Self.rows("new"), newest: true))
+        await second.value
+        #expect(gated.succeed(host: "g.test", path: "/api/search", body: Self.rows("old")))
+        await first.value
+        #expect(Self.ids(model.state(for: new, on: host)) == ["nd:new"])
+        // The old request's rows are never shown as its own either.
+        #expect(model.state(for: old, on: host) == .loading)
+    }
+
+    @Test func switchingSourceShowsOnlyTheNewSourcesAnswer() async {
+        let model = SearchModel()
+        let library = SearchRequest(query: "q", source: "nd", filter: .all)
+        let lossless = SearchRequest(query: "q", source: "mc", filter: .all)
+        let api = gatedAPI
+        let first = Task { await model.runSearch(library, using: api) }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.runSearch(lossless, using: api) }
+        #expect(await gated.waitForRequests(2))
+        #expect(gated.succeed(host: "g.test", path: "/api/search", body: Self.rows("fromLibrary")))
+        await first.value
+        #expect(model.state(for: lossless, on: host) == .loading)
+        #expect(model.state(for: library, on: host) == .loading)
+        #expect(gated.succeed(host: "g.test", path: "/api/search", body: #"[{"id":"mc:1"}]"#))
+        await second.value
+        #expect(Self.ids(model.state(for: lossless, on: host)) == ["mc:1"])
+    }
+
+    @Test func retryRunsTheSameRequestAgain() async {
+        let server = FixtureServer()
+        let api = ReefAPI(server: TestServers.fixture, transport: FixtureTransport(server: server))
+        let model = SearchModel()
+        model.query = " flaky "
+        model.submit()
+        let request = model.request(defaultSource: "yt")
+        #expect(request == SearchRequest(query: "flaky", source: "yt", filter: .all))
+        model.filter = .songs
+        let songs = model.request(defaultSource: "yt")
+        await model.runSearch(songs, using: api)
+        guard case .failed(let message) = model.state(for: songs, on: TestServers.fixture) else {
+            Issue.record("not failed")
+            return
+        }
+        #expect(message.contains("connection dropped"))
+        let before = model.submission
+        model.retry()
+        #expect(model.submission == before + 1)
+        await model.runSearch(songs, using: api)
+        #expect(model.state(for: songs, on: TestServers.fixture).isLoaded)
+        // The listener's own pick beats the server's default.
+        model.source = "mc"
+        #expect(model.request(defaultSource: "yt").source == "mc")
+    }
+
+    @Test func aPageAnswerForAPageTheListenerLeftIsDropped() async {
+        let model = PageModel<AlbumPage>()
+        let api = gatedAPI
+        let albumA = "MPREb_aaaaaaaa"
+        let albumB = "MPREb_bbbbbbbb"
+        let first = Task { await model.load(albumA, using: api) { try await $0.album(albumA) } }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.load(albumB, using: api) { try await $0.album(albumB) } }
+        #expect(await gated.waitForRequests(2))
+        #expect(gated.succeed(host: "g.test", path: "/api/album/\(albumB)",
+                              body: #"{"id":"\#(albumB)","title":"B","tracks":[]}"#))
+        await second.value
+        #expect(gated.succeed(host: "g.test", path: "/api/album/\(albumA)",
+                              body: #"{"id":"\#(albumA)","title":"A","tracks":[]}"#))
+        await first.value
+        #expect(model.state(for: .init(server: host, id: albumB)).value?.title == "B")
+        #expect(model.state(for: .init(server: host, id: albumA)) == .loading)
+    }
+
+    @Test func aPageAnswerFromAnotherServerIsDropped() async {
+        let model = PageModel<RemotePlaylistPage>()
+        let old = ReefAPI(server: ServerAddress("https://old.test")!, transport: gated)
+        let list = "PLabcdefghijkl"
+        let first = Task { await model.load(list, using: old) { try await $0.remotePlaylist(list) } }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.load(list, using: gatedAPI) { try await $0.remotePlaylist(list) } }
+        #expect(await gated.waitForRequests(2))
+        #expect(gated.fail(host: "g.test", path: "/api/playlist/\(list)", status: 404))
+        await second.value
+        #expect(gated.succeed(host: "old.test", path: "/api/playlist/\(list)", body: #"{"id":"x","tracks":[]}"#))
+        await first.value
+        guard case .failed(let message) = model.state(for: .init(server: host, id: list)) else {
+            Issue.record("not failed")
+            return
+        }
+        #expect(message.contains("Not found"))
+    }
+
+    @Test func homeLoadsTheFixtureShelvesAndDropsUnknownOnes() async throws {
+        let api = ReefAPI(server: TestServers.fixture, transport: FixtureTransport(server: FixtureServer()))
+        let model = HomeModel()
+        await model.load(using: api)
+        let feed = try #require(model.feed(on: TestServers.fixture).value)
+        #expect(feed.shelves.map(\.id) == ["quick", "mixed", "liked", "top_artists", "ytm:new-releases", "charts",
+                                           "moods"])
+        guard case .cards(let cards) = feed.shelves[4].content else { Issue.record("cards"); return }
+        #expect(cards.count == 4)
+        #expect(model.feed(on: TestServers.other) == .loading)
+        guard case .seeds(let seeds) = feed.shelves[1].content else { Issue.record("seeds"); return }
+        let radio = await model.radio(for: seeds[0], using: api)
+        #expect((try? radio?.get())?.map(\.id) == Fixtures.radio.map(\.id))
+    }
+
+    @Test func onlyTheLatestMixTapPlays() async {
+        let model = HomeModel()
+        let api = gatedAPI
+        let seedA = MixSeedFactory.make("fixAAAAAAA1")
+        let seedB = MixSeedFactory.make("fixAAAAAAA2")
+        let loadHome = Task { await model.load(using: api) }
+        #expect(await gated.waitForRequests(1))
+        #expect(gated.succeed(host: "g.test", path: "/api/home", body: #"{"shelves":[]}"#))
+        await loadHome.value
+        let first = Task { await model.radio(for: seedA, using: api) }
+        #expect(await gated.waitForRequests(1))
+        let second = Task { await model.radio(for: seedB, using: api) }
+        #expect(await gated.waitForRequests(2))
+        #expect(gated.succeed(host: "g.test", path: "/api/radio/fixAAAAAAA2", body: #"[{"id":"fixRADIO001"}]"#))
+        #expect((try? await second.value?.get())?.map(\.id) == ["fixRADIO001"])
+        #expect(gated.succeed(host: "g.test", path: "/api/radio/fixAAAAAAA1", body: #"[{"id":"fixRADIO002"}]"#))
+        #expect(await first.value == nil)
+        #expect(model.loadingMix == nil)
+    }
+}
+
+enum MixSeedFactory {
+    static func make(_ id: String) -> MixSeed {
+        let json = #"{"name":"Mix \#(id)","seed":{"id":"\#(id)","title":"Seed"},"with":[]}"#
+        return try! JSONDecoder().decode(MixSeed.self, from: Data(json.utf8))
+    }
+}

@@ -35,5 +35,8 @@ update.json.tmp
 matches.json
 matches.json.tmp
 backups/
+signed_sessions/
+# Private direct provider connection files (TIDAL client id, tokens): never tracked, never in a source artifact.
+direct_provider_connections/
 aliases.json
 aliases.json.tmp

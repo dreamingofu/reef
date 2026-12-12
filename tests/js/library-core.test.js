@@ -118,3 +118,12 @@ test("listenReport: `now` defaults to the clock (mocked)", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1700000123456 });
   assert.equal(L.listenReport({ track, startedAt: 1700000000, played: 40 }).ended_at, 1700000123);
 });
+
+test("routeLabel: a catalog source says its audio is matched, or the library copy that streams; others keep source · codec", () => {
+  assert.equal(L.routeLabel({ name: "Spotify", catalog: true }), "Spotify · Matched audio");
+  assert.equal(L.routeLabel({ name: "Spotify", catalog: true, codec: "AAC" }), "Spotify · Matched audio");
+  assert.equal(L.routeLabel({ name: "Spotify", catalog: true, library: true }), "Spotify · Library");
+  assert.equal(L.routeLabel({ name: "Monochrome", codec: "FLAC" }), "Monochrome · FLAC");
+  assert.equal(L.routeLabel({ name: "YouTube", codec: "AAC", library: true }), "YouTube · AAC"); // direct routes unchanged
+  assert.equal(L.routeLabel({ name: "Library" }), "Library");
+});

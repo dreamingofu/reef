@@ -20,7 +20,7 @@ test("retryable blocks: 3 retries with backoff, then give up", () => {
   }
 });
 test("final blocks skip at once, even on the first failure and even offline", () => {
-  for (const block of ["GONE", "REGION", "MEMBERS_OR_PAID", "LOGIN_REQUIRED"]) {
+  for (const block of ["GONE", "REGION", "MEMBERS_OR_PAID", "LOGIN_REQUIRED", "CONNECTION_REQUIRED"]) {
     assert.deepEqual(R.onFailure({ block, tries: 0 }), { do: "give-up" });
     assert.deepEqual(R.onFailure({ block, tries: 0, online: false }), { do: "give-up" });
     assert.ok(R.isFinal(block));
@@ -154,4 +154,14 @@ test("backoff never goes under 1 s; probeVerdict ignores bodies that aren't stri
   assert.deepStrictEqual(R.probeVerdict(206, { block: "GONE" }), { ok: true, block: null, hint: "" });
   assert.equal(R.isFinal(null), false);
   assert.equal(R.isFinal("BOT_WALL"), false);
+});
+test("a signed service's typed failure keeps its own hint, never YouTube advice", () => {
+  const body = { error: "Deezer isn't connected", block: "CONNECTION_REQUIRED", hint: "Connect Deezer in the iPhone app's Settings.",
+    code: "connection_required", provider: "dz", reason: "not_connected", status: 0, retry_after: 0, retry_mode: "", retryable: false };
+  const v = R.probeVerdict(409, body);
+  assert.deepEqual(v, { ok: false, block: "CONNECTION_REQUIRED", hint: body.hint });
+  assert.deepEqual(R.onFailure({ block: v.block, tries: 0 }), { do: "give-up" });
+  const end = R.afterGiveUp({ dead: 1, content: 1, queueLength: 1, block: v.block, hint: v.hint });
+  assert.equal(end.message, body.hint);
+  assert.ok(!/YouTube/.test(end.message));
 });

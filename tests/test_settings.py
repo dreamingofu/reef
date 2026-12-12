@@ -36,7 +36,7 @@ def test_get_shape(client):
         assert {"key", "type", "default", "label", "help", "overridden"} <= set(row)
         assert row["type"] in ("bool", "choice", "list", "secret", "text", "urls")
     by_key = {r["key"]: r for r in body["schema"]}
-    assert by_key["default_source"]["choices"] == ["yt", "mc", "nd"]
+    assert by_key["default_source"]["choices"] == ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"]
     assert body["values"]["prefer_library"] is True and body["values"]["listenbrainz_token"] == {"set": False}
 
 

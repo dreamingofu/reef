@@ -1,0 +1,260 @@
+import SwiftUI
+
+/// The width of a card in a sideways shelf: wider at accessibility text sizes, so titles still fit.
+struct CardWidth {
+    static func value(for size: DynamicTypeSize) -> CGFloat {
+        size.isAccessibilitySize ? 240 : 150
+    }
+}
+
+/// Art over a title and a subtitle, for sideways shelves. With an `identity` the art may be Spotify's; the
+/// subtitle line then carries the Spotify mark, and `provenance` (when given) tells the parent, which owns the
+/// card's context menu.
+struct CardTile: View {
+    let artwork: URL?
+    var identity: ArtworkIdentity?
+    let title: String
+    var subtitle: String?
+    var isCircle = false
+    /// Takes its column's width (grids) instead of a shelf card's fixed width.
+    var fillsWidth = false
+    var provenance: Binding<SpotifyArtworkMatch?>?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var ownMatch: SpotifyArtworkMatch?
+
+    init(artwork: URL?, identity: ArtworkIdentity? = nil, title: String, subtitle: String? = nil,
+         isCircle: Bool = false, fillsWidth: Bool = false, provenance: Binding<SpotifyArtworkMatch?>? = nil) {
+        self.artwork = artwork
+        self.identity = identity
+        self.title = title
+        self.subtitle = subtitle
+        self.isCircle = isCircle
+        self.fillsWidth = fillsWidth
+        self.provenance = provenance
+    }
+
+    private var match: Binding<SpotifyArtworkMatch?> { provenance ?? $ownMatch }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ArtworkView(url: artwork, identity: identity, cornerRadius: ReefTheme.Radius.cover, isCircle: isCircle,
+                        provenance: match)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if match.wrappedValue != nil || (subtitle?.isEmpty == false) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if match.wrappedValue != nil {
+                        SpotifyGlyph()
+                    }
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+            }
+        }
+        .frame(width: fillsWidth ? nil : CardWidth.value(for: typeSize), alignment: .topLeading)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .spotifyArtworkAccessibility(match.wrappedValue)
+    }
+}
+
+/// A sideways shelf of cards under a heading.
+struct ShelfSection<Content: View, Accessory: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let accessory: () -> Accessory
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    heading
+                    Spacer()
+                    accessory()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    heading
+                    accessory()
+                }
+            }
+            .padding(.horizontal)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    content()
+                }
+                .padding(.horizontal)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+extension ShelfSection where Accessory == EmptyView {
+    init(title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, subtitle: subtitle, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// An album, playlist or artist card that opens its page, or a song card that plays `queue` from it.
+struct BrowseCardLink: View {
+    @Environment(PlaybackController.self) private var playback
+    @Environment(ServerSettings.self) private var settings
+    let card: BrowseCard
+    /// The songs among the shelf's cards (a song card plays them from itself).
+    var queue: [Track] = []
+    /// The artist an album card is by when the card itself doesn't say (an artist page's releases).
+    var artist: String?
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    var body: some View {
+        if let route = card.route {
+            NavigationLink(value: route) {
+                tile
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("card.\(card.id)")
+            .contextMenu {
+                SpotifyArtworkMenuSection(match: artworkMatch)
+            }
+        } else if let track = card.track {
+            Button {
+                let tracks = queue.isEmpty ? [track] : queue
+                playback.play(tracks, startingAt: tracks.firstIndex(of: track) ?? 0)
+            } label: {
+                tile
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("card.\(card.id)")
+            .accessibilityHint("Plays this song")
+            .contextMenu {
+                TrackActions(track: track)
+                SpotifyArtworkMenuSection(match: artworkMatch)
+            }
+        }
+    }
+
+    private var tile: some View {
+        CardTile(artwork: artwork, identity: .card(card, artist: artist), title: card.title, subtitle: subtitle,
+                 isCircle: card.kind == .artist, provenance: $artworkMatch)
+    }
+
+    private var artwork: URL? {
+        if let track = card.track {
+            return settings.api.artworkURL(for: track.id, size: ArtworkSize.card)
+        }
+        return card.thumb
+    }
+
+    private var subtitle: String? {
+        let kind = switch card.kind {
+        case .album: "Album"
+        case .playlist: "Playlist"
+        case .artist: "Artist"
+        case .track: "Song"
+        }
+        return [kind, card.subtitle].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// An album, playlist or artist as a list row (search results, mood pages).
+struct BrowseCardRow: View {
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var artSide: CGFloat = 52
+    let card: BrowseCard
+    /// Runs on a tap, just before the page opens (Search dismisses its keyboard). Without it the row is a plain
+    /// navigation link.
+    var onSelect: (() -> Void)?
+    /// At accessibility text sizes, caps the art, bounds the subtitle to three lines and drops the decorative
+    /// chevron, so the text keeps the row's width (Search). Off, the row lays out as it always has.
+    var adaptsToAccessibilityText = false
+    @State private var artworkMatch: SpotifyArtworkMatch?
+
+    var body: some View {
+        if let route = card.route {
+            Group {
+                if let onSelect {
+                    Button {
+                        onSelect()
+                        openRoute(route)
+                    } label: {
+                        HStack(spacing: 8) {
+                            label
+                            Spacer(minLength: 0)
+                            if !adapts {
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: route) {
+                        label
+                    }
+                }
+            }
+            .accessibilityIdentifier("card.\(card.id)")
+            .spotifyArtworkAccessibility(artworkMatch)
+            .contextMenu {
+                SpotifyArtworkMenuSection(match: artworkMatch)
+            }
+        }
+    }
+
+    private var adapts: Bool {
+        adaptsToAccessibilityText && typeSize.isAccessibilitySize
+    }
+
+    private var label: some View {
+        HStack(spacing: 12) {
+            let side = adapts ? min(artSide, 56) : artSide
+            ArtworkView(url: card.thumb, identity: .card(card), isCircle: card.kind == .artist,
+                        provenance: $artworkMatch)
+                .frame(width: side, height: side)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(card.title)
+                    .lineLimit(adapts ? nil : 2)
+                if artworkMatch != nil || card.subtitle != nil {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if artworkMatch != nil {
+                            SpotifyGlyph()
+                        }
+                        if let subtitle = card.subtitle {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(adapts ? 3 : 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

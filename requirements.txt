@@ -4,3 +4,4 @@ yt-dlp
 requests
 mutagen
 ytmusicapi>=1.12,<2
+pycryptodomex>=3.23,<4

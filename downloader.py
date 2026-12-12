@@ -3,7 +3,9 @@ import logging
 import os
 import queue
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -35,6 +37,7 @@ import matching
 import navidrome
 import settings
 import sources
+import store
 import streamer
 import ytmusic
 from config import AUDIO_FORMAT, DOWNLOAD_DIR, TMP_DIR
@@ -855,6 +858,389 @@ def _run(job):
             history.update(job.get("kept_id") or job["video_id"], nd_cover=song["coverArt"], nd_id=song.get("id"))
     except Exception:
         pass
+
+
+# ---------- deleting a kept song (DELETE /api/history/<id>) ----------
+# Only what Reef itself saved: the history entry's own file, a regular file (never a link) in DOWNLOAD_DIR or a real
+# (not linked) folder under it, written through no `..`, that no other kept entry's file is; its `.lrc` sidecar too when
+# it is a regular file no other entry shares. Never anything else in the music library (Navidrome's own files), never a
+# path the client sends. DOWNLOAD_DIR itself may be reached through a link (Termux's ~/storage/shared): the stored path
+# may spell it either way.
+#
+# Every file operation goes through a descriptor of the file's folder, opened from DOWNLOAD_DIR one real folder at a
+# time (O_NOFOLLOW), so a folder swapped for a link meanwhile can't redirect a rename or an unlink. The delete holds the
+# job lock (no keep of the song is queued or running) and then the history lock for its whole length, the order every
+# writer already takes them in, so no other entry starts to own the file while it is checked, moved and removed.
+#
+# Order, each step undone when a later one fails: note the move in a journal next to history.json, rename the audio
+# (then the sidecar) to a short hidden name in its own folder, check the folder is still the one under DOWNLOAD_DIR and
+# the moved file the one checked, remove the history entry, check again and unlink. A crash between the steps leaves a
+# journal entry: `recover_deletes` (at start-up) restores that file when its entry is still in history and removes it
+# when it isn't. Nothing else is ever touched: a file is only renamed back or removed when the journal names it and it
+# is still the very file (device and inode) that was moved. Only the sidecar's unlink, last, may fail without undoing
+# the delete: it gets its name back and the answer warns.
+
+QUARANTINE_PREFIX = ".reef-delete-"
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+_journal = store.JsonFile(lambda: history.HISTORY_FILE.with_name("kept-deletes.json"), dict)
+
+_PARTIAL = ("Reef deleted this song only partly and couldn't undo it. Restart Reef on the server to put it back.")
+
+
+class DeleteRefused(Exception):
+    """A delete that didn't happen (or happened only partly, `reason` "partial"): `status` and a path-free message."""
+
+    def __init__(self, reason, status, message):
+        super().__init__(message)
+        self.reason, self.status, self.message = reason, status, message
+
+
+def _not_owned():
+    return DeleteRefused("not_owned", 409, "This song's file isn't one Reef saved in its own folder, so Reef won't "
+                                           "delete it.")
+
+
+def _changed():
+    return DeleteRefused("changed", 409, "This song's file changed on the server while Reef was deleting it, so "
+                                         "Reef left it alone. Nothing was deleted.")
+
+
+def _inside(path, root):
+    """`path` is `root` or under it (both already absolute)."""
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:  # another drive, a relative path
+        return False
+
+
+def _relative(raw):
+    """(folder parts under DOWNLOAD_DIR, file name) of a stored absolute path. DOWNLOAD_DIR may be spelt as configured
+    or resolved; any other spelling only through its resolved folder."""
+    roots = {os.path.abspath(DOWNLOAD_DIR), os.path.realpath(DOWNLOAD_DIR)}
+    folder, name = os.path.split(raw)
+    rel = None
+    for root in roots:
+        if _inside(folder, root):
+            rel = os.path.relpath(folder, root)
+            break
+    if rel is None:
+        real = os.path.realpath(folder)
+        if not _inside(real, os.path.realpath(DOWNLOAD_DIR)):
+            raise _not_owned()
+        rel = os.path.relpath(real, os.path.realpath(DOWNLOAD_DIR))
+    parts = [] if rel == "." else rel.split(os.sep)
+    if not name or name in (".", "..") or any(p in ("", ".", "..") for p in parts):
+        raise _not_owned()
+    return parts, name
+
+
+def _open_folder(parts):
+    """A descriptor of DOWNLOAD_DIR/parts, each part a real folder (a link is refused); FileNotFoundError when one is
+    gone. The caller closes it."""
+    fd = os.open(DOWNLOAD_DIR, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        for part in parts:
+            try:
+                nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                raise
+            except OSError:  # a link (ELOOP), a file (ENOTDIR): not a folder Reef's file can be in
+                raise _not_owned()
+            os.close(fd)
+            fd = nxt
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _identity(st):
+    return st.st_dev, st.st_ino
+
+
+def _regular(fd, name):
+    """lstat of `name` in folder `fd` when it is a regular file, else None (gone); DeleteRefused for anything else."""
+    try:
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise DeleteRefused("io_error", 500, "Reef couldn't check this song's file. Nothing was deleted.")
+    if not stat.S_ISREG(st.st_mode):
+        raise DeleteRefused("not_regular", 409, "This song's file isn't a plain file Reef saved, so Reef won't "
+                                                "delete it.")
+    return st
+
+
+def _same_folder(fd, parts):
+    """The folder `fd` is still DOWNLOAD_DIR/parts (nothing swapped it for another, or for a link)."""
+    try:
+        again = _open_folder(parts)
+    except (OSError, DeleteRefused):
+        return False
+    try:
+        return _identity(os.fstat(again)) == _identity(os.fstat(fd))
+    finally:
+        os.close(again)
+
+
+def _is_moved(fd, quarantine, ident):
+    """`quarantine` in folder `fd` is still the very regular file that was moved there."""
+    try:
+        st = os.stat(quarantine, dir_fd=fd, follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and _identity(st) == ident
+
+
+def _journal_set(token, value):
+    with _journal.lock:
+        doc = dict(_journal.load())
+        if value is None:
+            doc.pop(token, None)
+        else:
+            doc[token] = value
+        _journal.save(doc)
+
+
+def _put_back(fd, moved):
+    """Rename every moved file back to its name (never over another file); True when all of them are back. Whatever
+    the move put under the hidden name goes back, even when it isn't the file that was checked (only an unlink needs
+    that)."""
+    ok = True
+    for name, quarantine, ident, token in reversed(moved):
+        try:
+            if not _regular_or_any(fd, quarantine):
+                raise FileNotFoundError(quarantine)
+            if _regular_or_any(fd, name):
+                raise FileExistsError(name)
+            os.rename(quarantine, name, src_dir_fd=fd, dst_dir_fd=fd)
+            _journal_set(token, None)
+        except Exception as e:
+            ok = False
+            logger.error(f"delete-kept rollback failed file={name}: {type(e).__name__}")
+    return ok
+
+
+def _regular_or_any(fd, name):
+    """Something (anything) is at `name` in folder `fd`."""
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def delete_kept(track_id):
+    """Delete the kept song `track_id` (a canonical id: its own entry, or the YouTube id a lossless upgrade was kept
+    from). Returns {id, upgraded_from, media_missing, warning}; raises DeleteRefused when nothing (or not all) went."""
+    with _lock, history._file.lock:
+        entry = history.get(track_id)
+        if entry is None and sources.parse(track_id)[0] == "yt":
+            entry = next((e for e in history.list_recent(None) if e.get("upgraded_from") == track_id), None)
+        if entry is None or not isinstance(entry.get("id"), str):
+            raise DeleteRefused("not_kept", 404, "This song isn't kept on the server.")
+        kid = entry["id"]
+        ids = {track_id, kid, entry.get("upgraded_from")} - {None}
+        if any(j["status"] in ACTIVE and ids & {j["video_id"], j.get("kept_id"), j.get("upgraded_to")}
+               for j in _jobs.values()):
+            raise DeleteRefused("keep_active", 409, "This song is being saved on the server right now. Try again "
+                                                    "once it's done.")
+        raw = entry.get("file")
+        others = [e["file"] for e in history.list_recent(None) if e.get("id") != kid and isinstance(e.get("file"), str)]
+        fd = parts = name = None
+        if raw is not None and raw != "":
+            if not isinstance(raw, str) or not os.path.isabs(raw) or "\x00" in raw:
+                raise _not_owned()
+            if any(p in ("..", ".") for p in Path(raw).parts):
+                raise _not_owned()
+            if not DOWNLOAD_DIR.is_dir():
+                raise DeleteRefused("unavailable", 503, "The server's music folder isn't available right now (is its "
+                                                        "storage mounted?). Nothing was deleted.")
+            parts, name = _relative(raw)
+            try:
+                fd = _open_folder(parts)
+            except FileNotFoundError:
+                fd = None  # its folder is gone, so is the file
+            except OSError:
+                raise DeleteRefused("io_error", 500, "Reef couldn't open this song's folder. Nothing was deleted.")
+        try:
+            return _delete_locked(entry, kid, ids, raw, others, fd, parts, name)
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+
+def _delete_locked(entry, kid, ids, raw, others, fd, parts, name):
+    """The rest of `delete_kept`, under its locks, with the file's folder open (`fd`; None: no file or it is gone)."""
+    media = _regular(fd, name) if fd is not None else None
+    missing = media is None
+    if media is not None:
+        for other in others:
+            try:
+                theirs = os.stat(other)
+            except OSError:
+                theirs = None
+            if (theirs is not None and _identity(theirs) == _identity(media)) or _may_be_same(raw, other):
+                raise DeleteRefused("shared_media", 409, "Another kept song uses the same file, so Reef won't "
+                                                         "delete it.")
+    targets = []  # (name, lstat)
+    if media is not None:
+        targets.append((name, media))
+    if fd is not None:
+        lrc = str(Path(name).with_suffix(".lrc"))
+        if lrc != name and not any(_may_be_same(str(Path(raw).with_suffix(".lrc")), str(Path(o).with_suffix(".lrc")))
+                                   for o in others):
+            try:
+                side = os.stat(lrc, dir_fd=fd, follow_symlinks=False)
+            except OSError:
+                side = None
+            if side is not None and stat.S_ISREG(side.st_mode):
+                targets.append((lrc, side))
+
+    moved = []  # (name, quarantine, identity, journal token)
+    for original, st in targets:
+        token = secrets.token_hex(8)
+        quarantine = QUARANTINE_PREFIX + token
+        try:
+            _journal_set(token, {"parts": parts, "name": original, "quarantine": quarantine, "id": kid,
+                                 "dev": st.st_dev, "ino": st.st_ino})
+        except Exception as e:
+            logger.warning(f"delete-kept id={kid} step=journal error={type(e).__name__}")
+            if not _put_back(fd, moved):
+                raise DeleteRefused("partial", 500, _PARTIAL)
+            raise DeleteRefused("io_error", 500, "Reef couldn't record what it was deleting. Nothing was deleted.")
+        try:
+            if _regular_or_any(fd, quarantine):
+                raise FileExistsError(quarantine)
+            os.rename(original, quarantine, src_dir_fd=fd, dst_dir_fd=fd)
+        except OSError as e:
+            logger.warning(f"delete-kept id={kid} step=move file={original} error={type(e).__name__}")
+            _journal_set(token, None)
+            if not _put_back(fd, moved):
+                raise DeleteRefused("partial", 500, _PARTIAL)
+            raise DeleteRefused("io_error", 500, "Reef couldn't delete this song's file on the server. Nothing "
+                                                 "was deleted.")
+        moved.append((original, quarantine, _identity(st), token))
+        # The moved file must be the one checked, in the folder that is still the one under DOWNLOAD_DIR.
+        if not _is_moved(fd, quarantine, _identity(st)) or not _same_folder(fd, parts):
+            logger.warning(f"delete-kept id={kid} step=verify file={original} result=changed")
+            if not _put_back(fd, moved):
+                raise DeleteRefused("partial", 500, _PARTIAL)
+            raise _changed()
+
+    try:
+        removed = history.remove(kid)
+    except Exception as e:
+        logger.warning(f"delete-kept id={kid} step=record error={type(e).__name__}")
+        if fd is not None and not _put_back(fd, moved):
+            raise DeleteRefused("partial", 500, _PARTIAL)
+        raise DeleteRefused("io_error", 500, "Reef couldn't update its list of kept songs. Nothing was deleted.")
+
+    def undo(reason_error):
+        back = fd is None or _put_back(fd, moved)
+        try:
+            if removed:
+                history.restore(*removed)
+        except Exception as e2:
+            logger.error(f"delete-kept id={kid} step=restore-record error={type(e2).__name__}")
+            back = False
+        if not back:
+            raise DeleteRefused("partial", 500, _PARTIAL)
+        raise reason_error
+
+    if moved:
+        original, quarantine, ident, token = moved[0]
+        if not _is_moved(fd, quarantine, ident) or not _same_folder(fd, parts):
+            undo(_changed())
+        try:
+            os.unlink(quarantine, dir_fd=fd)
+        except OSError as e:
+            logger.warning(f"delete-kept id={kid} step=unlink file={original} error={type(e).__name__}")
+            undo(DeleteRefused("io_error", 500, "Reef couldn't delete this song's file on the server. Nothing was "
+                                                "deleted."))
+        _forget_journal(token)
+    warning = None
+    for original, quarantine, ident, token in moved[1:]:
+        try:
+            if not _is_moved(fd, quarantine, ident):
+                raise FileNotFoundError(quarantine)
+            os.unlink(quarantine, dir_fd=fd)
+            _forget_journal(token)
+        except OSError as e:
+            logger.warning(f"delete-kept id={kid} step=unlink-lyrics file={original} error={type(e).__name__}")
+            _put_back(fd, [(original, quarantine, ident, token)])
+            warning = "The song was deleted, but its lyrics file stayed on the server."
+    for job_id in [j["id"] for j in _jobs.values()
+                   if j["status"] not in ACTIVE and ids & {j["video_id"], j.get("kept_id")}]:
+        del _jobs[job_id]
+    if entry.get("nd_id"):
+        streamer.forget(f"nd:{entry['nd_id']}")
+    logger.info(f"delete-kept id={kid} missing={int(missing)} lyrics={int(len(moved) > 1)}")
+    return {"id": kid, "upgraded_from": entry.get("upgraded_from"), "media_missing": missing, "warning": warning}
+
+
+def _forget_journal(token):
+    """The file is gone: its journal entry goes too (a failure only leaves recovery a file that isn't there)."""
+    try:
+        _journal_set(token, None)
+    except Exception as e:
+        logger.warning(f"delete-kept journal cleanup failed: {type(e).__name__}")
+
+
+def recover_deletes():
+    """At start-up: finish or undo the deletes a crash interrupted, from the journal only (see above). A journaled file
+    is renamed back when its entry still keeps that name and nothing is there, removed when no entry keeps it; either
+    only while it is still the very file that was moved, in a real folder under DOWNLOAD_DIR."""
+    if not DOWNLOAD_DIR.is_dir():
+        return
+    with _lock, history._file.lock:
+        doc = dict(_journal.load())
+        if not doc:
+            return
+        kept = {}
+        for e in history.list_recent(None):
+            f = e.get("file")
+            if isinstance(f, str) and os.path.isabs(f):
+                try:
+                    parts, name = _relative(f)
+                except DeleteRefused:
+                    continue
+                for n in (name, str(Path(name).with_suffix(".lrc"))):
+                    kept[(tuple(parts), n)] = e.get("id")
+        for token, item in doc.items():
+            try:
+                parts, name, quarantine = list(item["parts"]), item["name"], item["quarantine"]
+                ident = (int(item["dev"]), int(item["ino"]))
+                if (quarantine != QUARANTINE_PREFIX + token or "/" in name or name in ("", ".", "..")
+                        or any(not isinstance(p, str) or p in ("", ".", "..") or "/" in p for p in parts)):
+                    raise ValueError("not a journal entry Reef wrote")
+                fd = _open_folder(parts)
+            except FileNotFoundError:
+                _journal_set(token, None)
+                continue
+            except (ValueError, KeyError, TypeError, OSError, DeleteRefused) as e:
+                logger.warning(f"delete-kept recovery skipped entry: {type(e).__name__}")
+                continue
+            try:
+                if not _is_moved(fd, quarantine, ident):
+                    _journal_set(token, None)  # gone already (or not the moved file: leave it alone)
+                    continue
+                if (tuple(parts), name) in kept:
+                    if not _regular_or_any(fd, name):
+                        os.rename(quarantine, name, src_dir_fd=fd, dst_dir_fd=fd)
+                        logger.info(f"delete-kept recovered file={name} action=restored")
+                    else:
+                        logger.warning(f"delete-kept recovery left file={name}: its name is taken")
+                        continue
+                else:
+                    os.unlink(quarantine, dir_fd=fd)
+                    logger.info(f"delete-kept recovered file={name} action=removed")
+                _journal_set(token, None)
+            except OSError as e:
+                logger.warning(f"delete-kept recovery failed file={name}: {type(e).__name__}")
+            finally:
+                os.close(fd)
 
 
 def _worker():

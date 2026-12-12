@@ -48,7 +48,8 @@ def _offline_sessions(monkeypatch):
     import scrobble
     import updater
     import ytmusic
-    for mod in (scrobble, updater, health, lyrics, lyrics_providers, itunes):
+    from sources import jiosaavn
+    for mod in (scrobble, updater, health, lyrics, lyrics_providers, itunes, jiosaavn):
         monkeypatch.setattr(mod, "_session", NoNetwork())
     itunes.clear()
     monkeypatch.setattr(ytmusic, "lyrics", NoNetwork().request)  # the lyrics chain's YouTube Music source

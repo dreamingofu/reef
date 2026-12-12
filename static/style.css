@@ -1159,6 +1159,8 @@ body.is-playing .lyv-play { border-radius: 18px; }
 .hl-row:last-child { border-bottom: 0; }
 .hl-row .row-text { flex: 1; min-width: 0; }
 .hl-row .row-s { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Services setup/access instructions wrap in full; the sheet body scrolls them */
+.svc-block .row-s { display: block; white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: unset; }
 .hl-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); }
 .hl-dot.online { background: var(--ok); box-shadow: 0 0 8px rgba(52, 199, 89, .6); }
 .hl-dot.reachable { background: var(--warn); }
@@ -1690,6 +1692,9 @@ body.is-loading #mini-play::after, body.is-loading #np-play::after {
 .top-type { display: block; font-size: var(--fs-b3); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
 .top-t { margin-top: 2px; font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: var(--ls-display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .top-s { margin-top: 4px; font-size: var(--fs-b2); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a catalog source's "Spotify · Matched audio": its own line, wrapping, so no ellipsis hides it */
+.src-note { margin-top: 4px; font-size: var(--fs-b3); line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+.st-note.src-note { margin: 0 0 12px; }
 .top-actions { grid-column: 1 / -1; position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; }
 .tc-play, .tc-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 44px; padding: 0 20px; border-radius: var(--r-pill);

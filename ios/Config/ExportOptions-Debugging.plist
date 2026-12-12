@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>export</string>
+	<key>method</key>
+	<string>debugging</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>com.dreamingofu.reef</key>
+		<string>EXISTING_REEF_DEVELOPMENT_PROFILE_UUID</string>
+	</dict>
+	<key>signingCertificate</key>
+	<string>4D2B26B4F98FB2A974080181572E3199DD595587</string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>teamID</key>
+	<string>73ZXCGB2HV</string>
+	<key>thinning</key>
+	<string>&lt;none&gt;</string>
+</dict>
+</plist>

@@ -162,6 +162,44 @@ def lookup(title, artist, album=None, duration=None):
         return None
 
 
+def get_within(path, params, deadline):
+    """_get bounded by `deadline` (time.monotonic()), for the lyrics fragment search (lyrics_search.py): each
+    request's timeout is what is left (at most _TIMEOUT), and the one 502/503/504 retry is made only when time is
+    left for it. None for a real miss. TimeoutError when no time is left; 401/403/429 raise P.Blocked and pause
+    LRCLIB as the chain does; network trouble and 5xx raise requests errors."""
+    r = None
+    for attempt in range(2):
+        left = deadline - time.monotonic() - (_RETRY_S if attempt else 0)
+        if left <= 0.05:
+            if r is None:
+                raise TimeoutError("no time left for LRCLIB")
+            break
+        if attempt:
+            time.sleep(_RETRY_S)
+        r = _session.get(API + path, params=params, headers=_HEADERS, timeout=min(_TIMEOUT, left))
+        if r.status_code not in (502, 503, 504):
+            break
+    if r.status_code in (401, 403, 429):
+        e = P.Blocked("LRCLIB", r.status_code)
+        _pause("lrclib", BLOCKED_S, e)
+        raise e
+    if r.status_code >= 500:
+        raise requests.HTTPError(f"LRCLIB {r.status_code}", response=r)
+    if r.status_code >= 400:
+        return None
+    return r.json()
+
+
+def lrclib_on():
+    """Whether LRCLIB is one of the lyrics sources (the `lyrics_providers` setting)."""
+    return "lrclib" in order()
+
+
+def lrclib_ready():
+    """Whether LRCLIB may be asked now: on, and not paused after a refusal or an outage."""
+    return lrclib_on() and _ready("lrclib")
+
+
 def _lrclib(q, timeout):
     found = _lookup(q.get("title"), q.get("artist"), q.get("album"), q.get("duration"))
     return {**found, "words": None} if found else None
@@ -432,6 +470,17 @@ def for_display(track_id, title, artist, album=None, duration=None):
     """For the lyrics view: {synced, plain, instrumental, words?, provider, offset_ms} of the best source, or None."""
     e = _entry(track_id, title, artist, album, duration)
     return _display(e) if e else None
+
+
+def cached(track_id):
+    """What the cache already says for `track_id` without asking any source: {"synced", "plain", "instrumental"}
+    for a fresh hit (a pin included), False for a fresh miss, None when the entry would be looked up (or there is
+    none). Read only: nothing is fetched or written."""
+    with _lock:
+        e = _entries().get(track_id)
+        if not _fresh(e, time.time()):
+            return None
+        return {k: e.get(k) for k in ("synced", "plain", "instrumental")} if _is_hit(e) else False
 
 
 def pinned(track_id):

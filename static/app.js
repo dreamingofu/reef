@@ -118,19 +118,36 @@
     yt: { key: "yt", name: "YouTube", can_keep: true, codec_label: "AAC" },
     mc: { key: "mc", name: "Monochrome", can_keep: true, codec_label: "FLAC" },
     nd: { key: "nd", name: "Library", can_keep: false, codec_label: "" },
+    js: { key: "js", name: "JioSaavn", can_keep: true, codec_label: "AAC" },
+    // Catalog sources: their songs play as a matched YouTube / Monochrome recording and can't be kept.
+    sp: { key: "sp", name: "Spotify", can_keep: false, codec_label: "", catalog_only: true },
+    ap: { key: "ap", name: "Apple Music", can_keep: false, codec_label: "", catalog_only: true },
+    bg: { key: "bg", name: "Bugs", can_keep: false, codec_label: "", catalog_only: true },
+    ml: { key: "ml", name: "Melon", can_keep: false, codec_label: "", catalog_only: true },
+    gn: { key: "gn", name: "Genie", can_keep: false, codec_label: "", catalog_only: true },
   };
   const srcKey = (id) => (/^[a-z]{2}:/.test(id || "") ? id.slice(0, 2) : "yt");
   const srcInfo = (key) => state.sources.find((x) => x.key === key) || KNOWN[key] || { key, name: key, can_keep: false, codec_label: "" };
   const canKeep = (id) => srcInfo(srcKey(id)).can_keep !== false;
   const currentSource = () => (state.sources.some((x) => x.key === state.source) ? state.source
     : (state.sources.find((x) => x.default) || state.sources[0] || KNOWN.yt).key);
-  // " · Monochrome" after a non-YouTube track's subtitle; YouTube is the default, so it stays unlabeled.
-  const srcBadge = (t) => (srcKey(t.id) === "yt" || t.q ? "" : ` · ${esc(srcInfo(srcKey(t.id)).name)}`);
+  // A catalog source (Spotify, Apple Music, …) lists songs but streams none: they play as a matched recording.
+  const isCatalog = (key) => !!(srcInfo(key).catalog_only || KNOWN[key]?.catalog_only);
+  // " · Monochrome" after a non-YouTube track's subtitle; YouTube is the default, so it stays unlabeled. A catalog
+  // source says its audio is a match (" · Spotify · Matched audio"), never the service's own.
+  const srcBadge = (t) => {
+    if (srcKey(t.id) === "yt" || t.q) return "";
+    const s = srcInfo(srcKey(t.id));
+    return ` · ${esc(s.name)}${isCatalog(s.key) ? " · Matched audio" : ""}`;
+  };
+  // The same notice on a line of its own (it wraps, so the end of an ellipsized subtitle can't hide it).
+  const catalogNote = (t) => (isCatalog(srcKey(t.id)) && !t.q
+    ? `<div class="src-note">${esc(L.routeLabel({ name: srcInfo(srcKey(t.id)).name, catalog: true }))}</div>` : "");
   const codecLabel = (t) => (t.codec ? String(t.codec).toUpperCase() : srcInfo(srcKey(t.id)).codec_label);
   const xBadge = (t) => (t.explicit ? `<span class="xbadge" role="img" aria-label="Explicit">E</span>` : "");
   // "[E] Artist · Album · 3:45 · Source": the subtitle of search / link / queue rows.
-  const trackSub = (t) => xBadge(t) + [artistLinks(t), t.album ? esc(t.album) : "", t.duration ? fmt(t.duration) : ""]
-    .filter(Boolean).join(" · ") + srcBadge(t);
+  const trackSub = (t, badge = true) => xBadge(t) + [artistLinks(t), t.album ? esc(t.album) : "", t.duration ? fmt(t.duration) : ""]
+    .filter(Boolean).join(" · ") + (badge ? srcBadge(t) : "");
   // A track's artists that have a page ([{name, id}]).
   const linkable = (t) => (Array.isArray(t?.artists) ? t.artists : []).filter((a) => a && a.name && ARTIST_ID.test(a.id || ""));
   // The artist names, each one with a page as its own link (rows play on tap; the link sits above that).
@@ -311,8 +328,9 @@
     const MAX_TRIES = 3; // reloads per track before giving up on it
     const MAX_DEAD = 3; // tracks given up on in a row before stopping
     const SETTLE_S = 15; // seconds a recovered track must play past where it resumed before its tries reset
-    // Blocks where reloading the same track can't help: skip it at once.
-    const FINAL = ["GONE", "REGION", "MEMBERS_OR_PAID", "LOGIN_REQUIRED"];
+    // Blocks where reloading the same track can't help: skip it at once. CONNECTION_REQUIRED: a signed service
+    // (Amazon Music, Deezer, Qobuz, Tidal) has to be connected in the iPhone app first.
+    const FINAL = ["GONE", "REGION", "MEMBERS_OR_PAID", "LOGIN_REQUIRED", "CONNECTION_REQUIRED"];
     const isFinal = (block) => FINAL.includes(block);
     const FALLBACK = "Couldn't play this one";
     const OFFLINE = "Check your connection";
@@ -401,7 +419,13 @@
         skipped: !!skipped, source: t.source || "", ...(l.via ? { via: l.via } : {}),
       };
     }
-    return { COUNT_S, COUNT_SHARE, MIN_REPORT_S, streamId, counts, playedDelta, listenReport };
+    // The route a track's audio takes, as the player says it: "Monochrome · FLAC", "Library". A catalog source has no
+    // audio of its own: "Spotify · Matched audio", or "Spotify · Library" while the library's copy is what streams.
+    function routeLabel({ name = "", catalog = false, codec = "", library = false } = {}) {
+      if (catalog) return `${name} · ${library ? "Library" : "Matched audio"}`;
+      return codec ? `${name} · ${codec}` : name;
+    }
+    return { COUNT_S, COUNT_SHARE, MIN_REPORT_S, streamId, routeLabel, counts, playedDelta, listenReport };
   })();
   // ==== library-core:end ====
 
@@ -1119,6 +1143,10 @@
     const SORT_LABEL = { default: "Default", name: "Name", artist: "Artist" };
     const FILTER_MIN = 12; // a page with more songs than this gets the filter field (§10.2 "long playlists")
     const THUMB_HOSTS = ["i.ytimg.com"];
+    // The other sources' exact artwork hosts (app.THUMB_ART_HOSTS): taken as they are, query included.
+    const THUMB_ART_HOSTS = ["c.saavncdn.com", "i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
+      "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com", "image.bugsm.co.kr", "cdnimg.melon.co.kr",
+      "image.genie.co.kr"];
     const THUMB_SUFFIXES = [".googleusercontent.com", ".ggpht.com"];
     const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -1202,7 +1230,8 @@
       try { u = new URL(String(url || "")); } catch { return null; }
       const host = u.hostname.toLowerCase();
       if (u.protocol !== "https:" || u.port || u.username || u.password) return null;
-      const ok = THUMB_HOSTS.includes(host) || (THUMB_SUFFIXES.some((s) => host.endsWith(s)) && !u.search);
+      const ok = THUMB_HOSTS.includes(host) || THUMB_ART_HOSTS.includes(host)
+        || (THUMB_SUFFIXES.some((s) => host.endsWith(s)) && !u.search);
       return ok ? `/api/thumb?u=${encodeURIComponent(u.href)}&size=${size}` : null;
     }
     // Google's resizable art at another size ("=w544-h544-p-l90-rj" -> "=w900-h900-p-l90-rj"); other URLs as they are.
@@ -1294,6 +1323,95 @@
       playableCopy, genCurrent };
   })();
   // ==== discovery-core:end ====
+
+  // ---------- services core ----------
+  // The Services block of the Sources sheet: /api/connections rows -> fixed text. Reef's own direct connections
+  // (connection_service "reef-direct-v1"); TIDAL links only through the iPhone app, the other three show their
+  // fixed setup gate. Server strings are never shown, linked or acted on: every word here is this file's own.
+  // Pure functions plus a DOM builder that only uses createElement / textContent. Unit-checked from node.
+  // ==== services-core:start ====
+  const SV = (() => {
+    const SERVICE = "reef-direct-v1";
+    const KEYS = ["td", "am", "dz", "qb"];
+    const NAME = { am: "Amazon Music", dz: "Deezer", qb: "Qobuz", td: "TIDAL" };
+    const LINK = "Link TIDAL through the iPhone app's Settings.";
+    const GATE = {
+      am: ["api_access_required", "Not available", "Needs approved Amazon Music developer access, which Reef doesn't have. Search and song details still work."],
+      dz: ["playback_contract_unavailable", "Not available", "Deezer doesn't offer full-track playback to apps. Search and song details still work."],
+      qb: ["partner_keys_required", "Not available", "Needs Qobuz partner API keys, which Reef doesn't have."],
+    };
+    const TD_SETUP = {
+      client_id_required: ["Setup required", "Set up TIDAL on the Reef server: run tools/configure_tidal.py, restart Reef, then link it in the iPhone app."],
+      config_invalid: ["Setup unusable", "Run tools/configure_tidal.py again on the Reef server, then restart Reef."],
+    };
+    // tone -> the existing .hl-dot class
+    const DOT = { ok: "online", warn: "reachable", bad: "offline", off: "disabled" };
+    const view = (key, status, detail, tone) => ({ key, name: NAME[key], status, detail, tone });
+
+    function tidal(r) {
+      if (r.state === "connected" && r.connected === true && r.authorization === "linked") {
+        return view("td", "Account linked", "Playback unverified: each song is checked when it plays.", "ok");
+      }
+      if (r.state === "pending") return view("td", "Linking…", "Finish signing in to TIDAL in the iPhone app.", "warn");
+      if (r.state === "expired") return view("td", "Link expired", LINK, "bad");
+      if (r.state === "not_connected") return view("td", "Not linked", LINK, "off");
+      const setup = r.state === "unavailable" && r.error === "setup_required" && r.setup ? TD_SETUP[r.setup.reason] : null;
+      if (setup) return view("td", setup[0], setup[1], "off");
+      if (r.error === "store_error") return view("td", "Unavailable", "Reef can't use its private TIDAL files. Check the server's storage.", "bad");
+      return view("td", "Unavailable", "TIDAL's state couldn't be read. Refresh to try again.", "bad");
+    }
+    function gated(key, r) {
+      const [reason, status, detail] = GATE[key];
+      if (r.state === "unavailable" && r.error === "setup_required" && r.setup?.reason === reason) return view(key, status, detail, "off");
+      return view(key, "Unavailable", `${NAME[key]}'s state couldn't be read. Refresh to try again.`, "bad");
+    }
+    // {connections: [...]} -> one view per service in fixed order: {key, name, status, detail, tone}
+    function rows(payload) {
+      const list = Array.isArray(payload?.connections) ? payload.connections : [];
+      return KEYS.map((key) => {
+        const found = list.filter((r) => r && typeof r === "object" && r.key === key);
+        const r = found.length === 1 ? found[0] : null;
+        if (!r) return view(key, "Unavailable", `${NAME[key]}'s state is missing. Refresh to try again.`, "bad");
+        if (r.connection_service !== SERVICE) return view(key, "Server needs an update", "Update Reef on the server to use its own direct connections.", "bad");
+        return key === "td" ? tidal(r) : gated(key, r);
+      });
+    }
+    // The block's DOM: a head (title + Refresh, data-st="refresh-services") and one .hl-row per view. textContent only.
+    function build(doc, views, { busy = false, failed = false } = {}) {
+      const el = (tag, cls, text) => {
+        const n = doc.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+      };
+      const box = el("div", "svc-block");
+      const head = el("div", "st-head");
+      head.appendChild(el("span", "", busy ? "Services · checking…" : "Services"));
+      const refresh = el("button", "chip sm", busy ? "Checking…" : "Refresh");
+      refresh.setAttribute("data-st", "refresh-services");
+      if (busy) refresh.disabled = true;
+      head.appendChild(refresh);
+      box.appendChild(head);
+      if (failed && !views) {
+        box.appendChild(el("p", "row-s", "Couldn't read Reef's services. Refresh to try again."));
+        return box;
+      }
+      const ul = el("ul", "hl-list");
+      for (const v of views || []) {
+        const li = el("li", "hl-row");
+        li.appendChild(el("i", `hl-dot ${DOT[v.tone] || "disabled"}`));
+        const text = el("span", "row-text");
+        text.appendChild(el("span", "row-t", v.name));
+        text.appendChild(el("span", "row-s", `${v.status} · ${v.detail}`));
+        li.appendChild(text);
+        ul.appendChild(li);
+      }
+      box.appendChild(ul);
+      return box;
+    }
+    return { SERVICE, KEYS, NAME, DOT, view, tidal, gated, rows, build };
+  })();
+  // ==== services-core:end ====
 
   const navidromeUrl = (path) => `${location.protocol}//${location.hostname}:4533${path}`;
   const cur = () => state.queue[state.index];
@@ -1470,6 +1588,8 @@
   function errorInfo(e, title = "Something went wrong", fallback = "Try again in a moment.") {
     if (navigator.onLine === false) return { ic: "wifi-off", title: "You're offline", text: "This loads again once you're back online." };
     if (!e || !e.status) return { ic: "wifi-off", title: "Can't reach Reef", text: "The server didn't answer. Is it running, and is Tailscale on?" };
+    // A signed service's typed failure (errors.ProviderFailure) says what it is itself: never the YouTube titles below.
+    if (e.body?.provider && typeof e.body.error === "string" && e.body.error) return { ic: "alert", title: e.body.error.slice(0, 90), text: e.body.hint || fallback };
     const block = e.body?.block;
     if (block && block !== "UNKNOWN" && BLOCK_TITLE[block]) return { ic: "alert", title: BLOCK_TITLE[block], text: e.body.hint || fallback };
     const msg = e.message && e.message.length <= 90 ? e.message : fallback;
@@ -1623,6 +1743,12 @@
     for (const [k, x] of scrolled) { const el = $(`[data-shelf="${k}"]`, view); if (el) el.scrollLeft = x; }
   }
 
+  // Under the chips while a catalog source is picked: its songs aren't its own audio, said where it always shows.
+  function catalogSearchNote() {
+    const on = currentSource();
+    return isCatalog(on) ? `<p class="st-note src-note">${esc(srcInfo(on).name)} songs play as matched audio.</p>` : "";
+  }
+
   // Source picker, shown only when there is more than one enabled source.
   function sourceChips() {
     if (state.sources.length < 2) return "";
@@ -1668,7 +1794,8 @@
     const style = tintStyle(ref);
     topTint = ref;
     const typeLabel = isTrack ? (t.video ? "Video" : "Song") : (top.kind && top.type === "album" ? top.kind : TYPE_LABEL[top.type]);
-    const sub = isTrack ? trackSub(t) : esc(top.type === "artist" ? DC.artistLine(top)
+    const note = isTrack ? catalogNote(t) : "";
+    const sub = isTrack ? trackSub(t, !note) : esc(top.type === "artist" ? DC.artistLine(top)
       : top.type === "album" ? [(top.artists || []).map((a) => a.name).join(", "), top.year].filter(Boolean).join(" · ") : top.author || "");
     const artHtml = isTrack ? art(t.id) : cardImg(top);
     const actions = isTrack ? `<button class="tc-play" data-play="0" data-list="top" aria-label="Play ${esc(t.title)}">${icon("play", "fill")}<span>Play</span></button>
@@ -1683,7 +1810,7 @@
         <div class="top-meta">
           <span class="top-type">${esc(typeLabel)}</span>
           <div class="top-t">${esc(isTrack ? t.title : top.title)}</div>
-          ${sub ? `<div class="top-s">${sub}</div>` : ""}
+          ${sub ? `<div class="top-s">${sub}</div>` : ""}${note}
         </div>
         <div class="top-actions">${actions}</div>
       </div>`;
@@ -1817,7 +1944,7 @@
 
     // Pasted links ignore the source and the filters: they always resolve on YouTube.
     const link = state.link;
-    const chips = link ? "" : sourceChips() + filterChips();
+    const chips = link ? "" : sourceChips() + filterChips() + catalogSearchNote();
 
     if (state.searching) {
       el.innerHTML = chips + `<div class="skel short" ${SK_LABEL}><div class="sk sk-top"></div></div>${link ? "" : `<h2 class="section-title">Songs</h2>`}`
@@ -3145,6 +3272,7 @@
     rec.seekTo = pos > 0 ? pos : null; // applied once metadata is in (applySeek)
     rec.src = streamUrl(t);
     audio.src = rec.src;
+    paintRoute();
     prefetched = null;
     prefetchNext = upcomingId();
     audio.play().catch(() => {});
@@ -3550,6 +3678,17 @@
   }
 
   let shownId = null; // the track the player last painted (cross-fade + palette only when it changes)
+  // Now Playing's source pill. A catalog song names the stream actually loaded (viaLibrary reads the audio's src),
+  // so it's painted again whenever that src changes.
+  function paintRoute() {
+    const t = cur();
+    if (!t) return;
+    const k = srcKey(t.id);
+    const testAudio = !!state.health?.test_audio && k === "yt"; // REEF_TEST_AUDIO: a local file, not YouTube
+    $("#np-src").textContent = testAudio ? "Test audio"
+      : L.routeLabel({ name: srcInfo(k).name, catalog: isCatalog(k), codec: codecLabel(t), library: viaLibrary() });
+    $("#np-src").classList.toggle("test", testAudio);
+  }
   let miniGone = false; // the mini player was pulled down (§3.2): hidden until something plays again
   function updatePlayer() {
     const t = cur();
@@ -3583,8 +3722,7 @@
     $("#np-from-btn").disabled = !state.fromRoute;
     const codec = codecLabel(t);
     const testAudio = !!state.health?.test_audio && srcKey(t.id) === "yt"; // REEF_TEST_AUDIO: a local file, not YouTube
-    $("#np-src").textContent = testAudio ? "Test audio" : srcInfo(srcKey(t.id)).name + (codec ? ` · ${codec}` : "");
-    $("#np-src").classList.toggle("test", testAudio);
+    paintRoute();
     // Quality badge on the art (§4.2): only when it says something (a lossless source, or a codec the server named).
     const q = !testAudio && (t.codec || (srcKey(t.id) === "mc" ? codec : "")) ? codec : "";
     $("#np-qbadge").textContent = q;
@@ -4112,6 +4250,7 @@
     rec.from = rec.pos > 0 ? rec.pos : 0;
     rec.movedAt = Date.now();
     audio.src = src;
+    paintRoute(); // a failed library copy reloads the original
     setLoading(true);
     if (!rec.want) return; // canplay clears the spinner; play reuses this src
     audio.play().catch((e) => {
@@ -5357,7 +5496,7 @@
   // ---------- status sub-sheets: Sources, Updates, Scrobbling, Backup ----------
   // Each opens from a Server row (the Server sheet closes, like Hidden artists) and has a back arrow to it.
   const st = {
-    sources: null, sourcesBusy: false, version: null, versionBusy: false, upd: null, updTimer: 0, updDown: false,
+    sources: null, sourcesBusy: false, services: null, servicesBusy: false, servicesFailed: false, version: null, versionBusy: false, upd: null, updTimer: 0, updDown: false,
     scrob: null, tokenBusy: false, backup: null, restoreMode: "merge", restoreFile: null, restoreBusy: false, restored: null,
   };
   const SUBS = { sources: renderSourcesSheet, updates: renderUpdatesSheet, scrobble: renderScrobbleSheet, backup: renderBackupSheet, import: renderImportSheet };
@@ -5371,7 +5510,7 @@
     closeSheet("#status-sheet");
     SUBS[k]();
     openSheet(`#${k}-sheet`);
-    if (k === "sources") loadSourcesHealth(false);
+    if (k === "sources") { loadSourcesHealth(false); loadServices(); }
     if (k === "updates") { loadVersion(); loadUpdateStatus(); }
     if (k === "scrobble") loadScrobble();
     if (k === "backup") loadBackupStatus();
@@ -5410,6 +5549,21 @@
           <span class="row-text"><span class="row-t">${esc(x.name)}</span>
             <span class="row-s">${esc(HL[x.status] || x.status)}${x.detail ? ` · ${esc(x.detail)}` : ""}</span></span>
           <span class="hl-ms">${x.latency_ms != null && x.status !== "DISABLED" ? `${x.latency_ms} ms` : ""}</span></li>`).join("")}</ul>`);
+    $("#sources-body").appendChild(SV.build(document, st.services, { busy: st.servicesBusy, failed: st.servicesFailed }));
+  }
+  // Services: /api/connections (Reef's own direct connections; read-only here, linking happens in the iPhone app).
+  async function loadServices() {
+    if (st.servicesBusy) return;
+    st.servicesBusy = true;
+    rerender("sources");
+    try {
+      st.services = SV.rows(await api("/api/connections"));
+      st.servicesFailed = false;
+    } catch {
+      st.servicesFailed = true;
+    }
+    st.servicesBusy = false;
+    rerender("sources");
   }
 
   // Updates: /api/version (cached 6 h on the server; "Check now" asks GitHub/PyPI again), POST /api/update.
@@ -5678,6 +5832,7 @@
     if (SUBS[a]) { openSub(a); return; }
     if (a === "back") { backToStatus(el.closest(".sheet-wrap")); return; }
     if (a === "refresh-sources") { loadSourcesHealth(true); return; }
+    if (a === "refresh-services") { loadServices(); return; }
     if (a === "check-updates") { loadVersion(true); return; }
     if (a === "update-reef") { startUpdate("reef"); return; }
     if (a === "update-ytdlp") { startUpdate("ytdlp"); return; }

@@ -13,7 +13,9 @@ import os
 import re
 import threading
 
-KEYS = ("yt", "mc", "nd")  # source keys a stored track id may carry (also ones that are off right now)
+# Source keys a stored track id may carry: also ones that are off right now, and every key `sources.catalog`
+# declares (an adapter may come later), never any other two letters. Kept equal to catalog.KEYS by the tests.
+KEYS = ("yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td")
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TRACK_ID = re.compile(r"^(?:([a-z]{2}):)?([\w.-]{1,128})$")
 TEXT_MAX = 200

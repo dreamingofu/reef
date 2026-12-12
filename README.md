@@ -80,6 +80,7 @@ Sources live in `sources/` (one module each, registered in `sources/__init__.py`
 | Route | |
 |---|---|
 | `GET /api/search?q=&src=` | top results from source `src` (`yt`, `mc`, `nd`; default `REEF_DEFAULT_SOURCE`) |
+| `GET /api/search/lyrics?q=&source=` | songs whose lyrics hold the phrase `q` (3+ words), as `/api/search`'s array for enabled source `source` (default `REEF_DEFAULT_SOURCE`, as `/api/search`); typed `{error,code,reason,retryable}` on failure ([docs/lyrics_search.md](docs/lyrics_search.md)) |
 | `GET /api/sources` | enabled sources `[{key,name,can_keep,codec_label,default}]` |
 | `GET /api/stream/<id>` | proxied audio (`<id>` is a bare YouTube id or `mc:…` / `nd:…`) |
 | `POST /api/prefetch` `{ids}` | warm stream URLs for up to 5 ids (202) |

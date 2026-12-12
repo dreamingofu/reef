@@ -9,6 +9,12 @@ class Source:
     name = ""           # shown on the search chips and the Now Playing pill
     can_keep = False    # whether /api/download can save its tracks into the library
     codec_label = ""    # what the stream usually is, e.g. "AAC"; a track's own `codec` wins
+    # The stream proxy's URL check for a source whose media hosts are fixed: media_url(url, base=None, playlist=False)
+    # returns `url` (resolved against `base`) as the proxy may fetch it, or None to refuse it (also while the source is
+    # off). With one, the proxy checks the resolved URL and every redirect hop before requesting it, sends no cookies,
+    # and only serves entries that say their `protocol` (streamer._checked_entry); `playlist` checks an HLS playlist's
+    # URIs. None (the default): the proxy follows redirects as requests does (YouTube, Monochrome, Navidrome, JioSaavn).
+    media_url = None
 
     def enabled(self):
         return True

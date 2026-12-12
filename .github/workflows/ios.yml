@@ -1,0 +1,94 @@
+name: iOS
+
+# Native app only: unsigned simulator build and fixture tests, then an unsigned optimized Release device build.
+# Exact toolchain or a visible failure: macOS 26 runner, Xcode 26.6, the named iOS runtime, an explicit simulator
+# UDID. No signing identity, account, profile or provisioning flags; nothing is archived, uploaded or published
+# (the xcresult and logs are kept only when a step fails).
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: "26.6"
+  XCODE_APP: /Applications/Xcode_26.6.app
+  SIM_RUNTIME: "iOS 26.5"
+  SIM_DEVICE_TYPE: "iPhone 17e"
+
+jobs:
+  simulator:
+    name: Unsigned simulator build, tests and Release build
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }} (no fallback)
+        run: |
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::error::$XCODE_APP is not installed on this runner; the iOS job requires exactly Xcode $XCODE_VERSION."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Validate release inputs
+        run: ios/scripts/validate-release.sh --require-xcode "$XCODE_VERSION"
+
+      - name: Resolve the simulator (${{ env.SIM_DEVICE_TYPE }}, ${{ env.SIM_RUNTIME }})
+        id: simulator
+        run: |
+          udid="$(ios/scripts/ci-simulator.sh --runtime "$SIM_RUNTIME" --device-type "$SIM_DEVICE_TYPE")"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Test on the simulator (fixtures only)
+        working-directory: ios
+        timeout-minutes: 40
+        run: |
+          set -o pipefail
+          xcodebuild test -project Reef.xcodeproj -scheme Reef \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/Reef-tests.xcresult" \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Unsigned Release device build
+        working-directory: ios
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          xcodebuild build -project Reef.xcodeproj -scheme Reef -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/release.log"
+
+      - name: Validate the Release app and script checks
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Reef.app"
+          ios/scripts/validate-release.sh --require-xcode "$XCODE_VERSION" \
+            --app "$app" --require-unsigned --build-log "$RUNNER_TEMP/release.log"
+          ios/scripts/check-scripts.sh --app "$app"
+
+      - name: Keep test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/Reef-tests.xcresult
+            ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/release.log
+          if-no-files-found: ignore
+          retention-days: 14

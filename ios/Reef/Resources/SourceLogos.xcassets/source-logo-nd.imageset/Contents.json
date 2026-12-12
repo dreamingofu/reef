@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "source-logo-nd.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

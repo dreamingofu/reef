@@ -26,6 +26,7 @@ import backup
 import blocklist
 import charts
 import config
+import connection_api
 import downloader
 import errors
 import health as source_health
@@ -37,6 +38,7 @@ import likes
 import listens
 import log
 import lyrics
+import lyrics_search
 import matching
 import navidrome
 import personal
@@ -46,6 +48,7 @@ import scrobble
 import segments
 import settings
 import sources
+import spotify_artwork_api
 import store
 import streamer
 import tagging
@@ -82,6 +85,41 @@ STARTED = time.time()
 app = Flask(__name__)
 # The biggest legitimate body is a few thousand tracks added to a playlist; refuse anything far beyond that.
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
+
+
+def _invalidate_provider(key):
+    """A signed source's connection changed (Disconnect, a new session) or it was switched on/off: nothing resolved
+    before now plays, is cached or is kept by the streamer or by the source (metadata, searches, materialized files),
+    and work still on its way keeps nothing. The host's session is not touched; other sources are untouched. The
+    streamer is fenced on both sides of the source's clear, so nothing the old state let through lands in between."""
+    streamer.invalidate_source(key)
+    sources.SIGNED[key][0].clear()
+    streamer.invalidate_source(key)
+
+
+# Signed-session connections (docs/sources/connections.md). The app-wide guards below (password, cross-site) run
+# before its views; it answers no-store and typed errors itself.
+app.register_blueprint(connection_api.create_blueprint(invalidate=_invalidate_provider))
+
+# Spotify artwork by name (docs/sources/spotify_artwork.md): metadata and URLs only, behind the same guards.
+app.register_blueprint(spotify_artwork_api.create_blueprint())
+
+
+def _failed(e, key):
+    """The error answer for an exception from source `key`'s own call: a signed source's typed failure (the iPhone app
+    reads its provider fields before anything else), else the generic {error, block, hint} as a 502."""
+    typed = sources.failure(key, e)
+    if typed is None:
+        return jsonify(errors.payload(e)), 502
+    resp = jsonify(typed.body())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp, typed.http_status
+
+
+def _prefetch_listed(ids):
+    """Warm the first few streams of a list the user is only looking at. A signed source's song is never warmed
+    from a list: its resolve asks the gateway for a ticket and may fetch and convert the whole song."""
+    streamer.prefetch([i for i in ids if sources.parse(i)[0] not in sources.SIGNED])
 
 
 def _track(track_id):
@@ -363,7 +401,7 @@ def api_search_all():
     if top is None and body["songs"]:
         top = {"type": "track", "track": body["songs"][0]}
     body["top"] = top
-    streamer.prefetch([t["id"] for t in body["songs"][:3] if _track(t["id"])])
+    _prefetch_listed([t["id"] for t in body["songs"][:3] if _track(t["id"])])
     return jsonify(body)
 
 
@@ -385,11 +423,36 @@ def api_search():
         # Ask for extra rows while artists are blocked, so a query they dominate still fills the page.
         results = src.search(q, config.SEARCH_LIMIT * 2 if blocked else config.SEARCH_LIMIT)
     except Exception as e:
-        return jsonify(errors.payload(e)), 502
+        return _failed(e, src.key)
     results = blocked.tracks(results)[:config.SEARCH_LIMIT]
-    streamer.prefetch([r["id"] for r in results[:3] if _track(r["id"])])
+    _prefetch_listed([r["id"] for r in results[:3] if _track(r["id"])])
     for r in results:
         r.setdefault("source", src.key)
+    return jsonify(_mark_kept(results))
+
+
+@app.get("/api/search/lyrics")
+def api_search_lyrics():
+    """?q=<at least 3 words of a song's lyrics>&source=<an enabled source key, default the default source>: the songs
+    whose lyrics hold those words, as /api/search's Track array (lyrics_search.py); [] when none does. A typed
+    {error, code, reason, retryable} otherwise: 400 for a bad query or source, 503 when discovery or LRCLIB is off,
+    paused, busy, out of time or failed."""
+    q = request.args.get("q", "")
+    key = request.args.get("source") or sources.default_key()
+    try:
+        results = lyrics_search.search(q, key)
+    except lyrics_search.SearchError as e:
+        resp = jsonify(e.body())
+        resp.headers["Cache-Control"] = "no-store"
+        if e.retryable:
+            resp.headers["Retry-After"] = str(lyrics_search.RETRY_AFTER)
+        return resp, e.http_status
+    except errors.ProviderFailure as e:
+        return _failed(e, key)
+    blocked = blocklist.matcher() if key == "yt" else blocklist.Matcher([])  # as /api/search
+    results = blocked.tracks(results)
+    for r in results:
+        r.setdefault("source", key)
     return jsonify(_mark_kept(results))
 
 
@@ -646,8 +709,9 @@ def api_match():
 @app.put("/api/match/<key>")
 def api_match_fix(key):
     """"Wrong song? Paste link": {id} (a YouTube / YT Music link or video id, or an mc:/nd: id) becomes what
-    `key` resolves to, for good: the automatic matcher never overwrites it."""
-    if not matching.valid_key(key):
+    `key` resolves to, for good: the automatic matcher never overwrites it. A key that names a track ("sp:<id>",
+    a catalog song's own fix) must be that track's canonical id."""
+    if not matching.valid_key(key) or (key[2:3] == ":" and key[:2] in store.KEYS and store.track_id(key) != key):
         abort(404)
     body = _json_object()
     raw = body.get("id") if isinstance(body, dict) else None
@@ -959,7 +1023,7 @@ def api_stream(track_id):
     try:
         return streamer.proxy(t[1], fresh=fresh if fresh not in ("", "0") else None)
     except Exception as e:
-        return jsonify(errors.payload(e)), 502
+        return _failed(e, t[0].key)
 
 
 def _file_info(path):
@@ -1072,6 +1136,8 @@ def _keep(item, force=False):
     if not t:
         return "invalid", "invalid track id", 400
     if not t[0].can_keep:
+        if getattr(t[0], "catalog_only", False):  # a catalog song plays through a match; keeping one isn't proven
+            return "invalid", f"{t[0].name} songs can't be kept: they play as a matched recording", 400
         return "invalid", f"{t[0].name} tracks are already in your library", 400
     hints = _keep_hints(item)
     if hints is None:
@@ -1138,6 +1204,29 @@ def api_job_delete(job_id):
 @app.get("/api/history")
 def api_history():
     return jsonify(history.list_recent())
+
+
+@app.delete("/api/history/<track_id>")
+def api_history_delete(track_id):
+    """Delete a kept song's copy on this server: the audio file Reef saved (and its own .lrc), and its kept entry. Likes,
+    playlists, listens and settings stay. The id is the kept entry's (or the YouTube id a lossless upgrade was kept
+    from); which file goes is the server's own record's, never the client's. Refusals: {error, reason}, no paths."""
+    tid = store.track_id(track_id)
+    if not tid:
+        return jsonify({"error": "invalid track id", "reason": "invalid"}), 400
+    try:
+        out = downloader.delete_kept(tid)
+    except downloader.DeleteRefused as e:
+        return jsonify({"error": e.message, "reason": e.reason}), e.status
+    with _lookup_lock:
+        _lookup_misses.pop(out["id"], None)
+    rescanned = navidrome.rescan()
+    warnings = [out["warning"]] if out["warning"] else []
+    if navidrome.configured() and not rescanned:
+        warnings.append("Navidrome didn't start a scan, so it may list the song until its next scan.")
+    return jsonify({"deleted": True, "id": out["id"], "upgraded_from": out["upgraded_from"],
+                    "media_missing": out["media_missing"], "rescanned": rescanned,
+                    "still_kept": tid in _kept_ids(), "warning": " ".join(warnings) or None})
 
 
 # ---------- listen log, stats, recap ----------
@@ -1584,7 +1673,7 @@ def api_charts():
             s["items"] = _mark_kept(blocked.tracks(s["items"]), names)
     first = next((s["items"][0]["id"] for s in doc["sections"] if s["kind"] != "artists" and s["items"]), None)
     if first:
-        streamer.prefetch([first])
+        _prefetch_listed([first])
     return jsonify(doc)
 
 
@@ -1639,6 +1728,10 @@ def api_settings_patch():
         return jsonify({"error": errors.message(e)}), 400
     if "listenbrainz_token" in body:
         scrobble.token_changed()  # checks the new token with ListenBrainz (a few seconds at most)
+    if "soundcloud" in body and not settings.get("soundcloud"):
+        sources.soundcloud.SOURCE.clear()  # switched off: forget its client_id and tracks now (it stays off)
+    for flag in body.keys() & sources.SIGNED_FLAGS.keys():
+        _invalidate_provider(sources.SIGNED_FLAGS[flag])  # on or off: nothing from before plays on
     return _settings_body()
 
 
@@ -1870,6 +1963,11 @@ def api_art(track_id):
 # YouTube Music / YouTube image hosts /api/thumb may fetch from (https, default port, no credentials).
 THUMB_HOST_SUFFIXES = (".googleusercontent.com", ".ggpht.com")
 THUMB_HOSTS = {"i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i9.ytimg.com"}
+# The exact artwork CDN hosts of the other sources' track art (JioSaavn, SoundCloud, Spotify, Apple Music, Bugs, Melon,
+# Genie), fetched as they are: no subdomain wildcards, so the proxy stays a fixed list of image hosts.
+THUMB_ART_HOSTS = {"c.saavncdn.com", "i1.sndcdn.com", "i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
+                   "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com", "image.bugsm.co.kr",
+                   "cdnimg.melon.co.kr", "image.genie.co.kr"}
 THUMB_URL_MAX = 1024
 THUMB_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 _GOOGLE_SIZE = re.compile(r"=(?:w\d+-h\d+|s\d+)((?:-[\w]+)*)$")
@@ -1877,7 +1975,8 @@ _GOOGLE_SIZE = re.compile(r"=(?:w\d+-h\d+|s\d+)((?:-[\w]+)*)$")
 
 def thumb_source(raw, size):
     """The upstream URL /api/thumb fetches for `raw`, else None: an https URL on a YouTube Music / YouTube image
-    host only (never an open proxy). Resizable Google art is asked for at `size` (its crop flag kept)."""
+    host or one of THUMB_ART_HOSTS only (never an open proxy). Resizable Google art is asked for at `size` (its crop
+    flag kept)."""
     if not isinstance(raw, str) or len(raw) > THUMB_URL_MAX or any(c in raw for c in "\\\r\n\t "):
         return None
     try:
@@ -1888,7 +1987,7 @@ def thumb_source(raw, size):
     host = (u.hostname or "").lower()
     if u.scheme != "https" or port not in (None, 443) or u.username or u.password or "@" in u.netloc:
         return None
-    if host in THUMB_HOSTS:
+    if host in THUMB_HOSTS or host in THUMB_ART_HOSTS:
         return urlunsplit(("https", host, u.path, u.query, ""))
     if not host.endswith(THUMB_HOST_SUFFIXES) or u.query:
         return None
@@ -1903,12 +2002,13 @@ def thumb_source(raw, size):
 @app.get("/api/thumb")
 def api_thumb():
     """A small (≤ ART_TINY px) copy of an album / artist / playlist thumbnail, sent from Reef's own origin so the
-    browser can read its pixels (cover colours, UI remake §1.1). Only YouTube Music / YouTube image hosts; the
-    upstream answer must be an image ≤ ART_TINY_BYTES, and redirects are not followed."""
+    browser can read its pixels (cover colours, UI remake §1.1). Only YouTube Music / YouTube image hosts and the
+    sources' artwork CDNs (THUMB_ART_HOSTS); the upstream answer must be an image ≤ ART_TINY_BYTES, and redirects
+    are not followed."""
     size = min(max(request.args.get("size", 64, type=int), ART_MIN), ART_TINY)
     url = thumb_source(request.args.get("u", ""), size)
     if not url:
-        return jsonify({"error": "not a YouTube Music image"}), 400
+        return jsonify({"error": "not a known artwork image"}), 400
     got = _tiny_bytes(url, redirects=False)
     if not got or got[1] not in THUMB_TYPES:  # raster images only: never an SVG (or HTML) from our origin
         abort(404)
@@ -2044,6 +2144,7 @@ def _chores():
 
 def main():
     log.setup()
+    downloader.recover_deletes()  # before the worker: a keep must not claim a name a cut-short delete still holds
     downloader.start_worker()
     tiles.start_refresher()
     home.start_refresher()

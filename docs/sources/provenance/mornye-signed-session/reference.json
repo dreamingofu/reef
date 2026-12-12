@@ -1,0 +1,33 @@
+{
+  "upstream": "https://github.com/mornyeapp/Mornye",
+  "commit": "1d7f60f54ebe888ca8e27d0c51b3c2ae35ec6a1a",
+  "license": "MIT",
+  "license_file": {"path": "LICENSE", "sha256": "e7f83b124422661b5cef308d6a44b23929f2850ee87129d128a504a01d47241c",
+                   "fetched": "2026-10-22, raw LICENSE at the commit above, read-only"},
+  "upstream_notice_file": null,
+  "ported_from": {
+    "rust_backend/crates/extensions/src/signed_session/signed_session.rs": "b672b68714af2562bfe23c135f16334bedc6d3fb357510e824898b9b45a2deb3",
+    "rust_backend/crates/extensions/src/signed_session/protocol.rs": "3f2dfcf5bc30e3b9accc65cc285785b79536ef81d4629d1ec1986c0a422078a5",
+    "rust_backend/crates/extensions/src/signed_session/coordinator.rs": "ffab5b183d796d3171e128eb8731a0c63a437ae8fd93915702df1d328db02128",
+    "rust_backend/crates/extensions/src/signed_session/exchange.rs": "3e832bf3b97b8a1f89de1d5b0df318c26d9d92f613ba89ab5e5011794da5a98d",
+    "rust_backend/crates/extensions/src/signed_session/fetch.rs": "ba8bb83701c008116797376e9c011bd65152c0cff942ac55af715205dcfe104e",
+    "rust_backend/crates/extensions/src/signed_session/store.rs": "ed22a58835897c76cbc7ba0f05b58b7e44792a9481dd98e3826d195906fb9cdf",
+    "rust_backend/crates/extensions/src/session_host.rs": "bec9ef2b9cc57839785d48ed7278a689532bb549cc8a99c5a013bf5c51fe272a"
+  },
+  "scope_configs_from": {
+    "note": "signedSession blocks and signed routes read from the registry archives (sha256-verified, never executed); see sources/provenance/README.md for the registry itself",
+    "amazon": {"version": "2.3.14", "archive_sha256": "add6db2eab125bc7c07d99a560f78b37949518f89958f3decb7a9fcee71c6d56",
+               "manifest_sha256": "713781db71f9ea42a22850f6efc73fbd65a15734c2db7afdde571a69e2c1533a",
+               "index_js_sha256": "e2e5baa0612a26bcbd8acd0f402879eedc21a3aff881ece5a4ff50b66522f097", "appVersion": "amzn@2.3.12"},
+    "deezer": {"version": "1.3.7", "archive_sha256": "368c0cab332c03fc77abc45bc6363fa6ff317f8fa08ef8a0bf2e25c6ac2aad47",
+               "manifest_sha256": "1440e73dcd86db022e3296abba8e950559d933745e252831a667f9070e164048",
+               "index_js_sha256": "2192b26379b7879906ffa32de77525c0fbaf12e9ae60b6845c95f3f8ef6f3efc", "appVersion": "deezer@1.3.5"},
+    "qobuz-web": {"version": "1.2.23", "archive_sha256": "dcea18590c4d64d1d236469a22d879e417ada61313b548c4297a406a817351e2",
+                  "manifest_sha256": "da625e1be2115e39c0b896f695a4c5af7e78bfc0864c8b580be0ec4cfa19cd51",
+                  "index_js_sha256": "ac6d721bced265b90bff13a8d529cc4f1553e1b5ee429df23418af77a0b9b01b", "appVersion": "qobuz-web@1.2.21"},
+    "tidal-web": {"version": "1.2.9", "archive_sha256": "48a65e8c1c8ae2731f56ef73cefdc2534e593a01654a9b3dc793f8a1da8aef69",
+                  "manifest_sha256": "a4749a48fdfdefc6c2f2a3bbd49ce50781374403aa35c0935556c4d99ed84d24",
+                  "index_js_sha256": "e683f91d6ed50978fc05135f25c1c3bf6cad170eddce6c4af69f80e3d647d237", "appVersion": "tidal-web@1.2.5"}
+  },
+  "reef_port": "sources/signed_session.py"
+}

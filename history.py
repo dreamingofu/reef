@@ -1,7 +1,8 @@
 """Kept tracks (`history.json`), newest first: {id, title, channel, duration, file, kept_at, nd_id?, nd_cover?, ...}.
 
 These entries are the user's library: kept state, the Navidrome id (P1.5) and covers are looked up here, so an
-entry with a `file` is never dropped. Only file-less entries (none are written today) are capped at _MAX.
+entry with a `file` is never dropped by the cap, only by the user deleting that kept song (`remove`, through
+downloader.delete_kept, which deletes its file too). Only file-less entries (none are written today) are capped at _MAX.
 Reads go through store.JsonFile: one parsed copy in memory, re-read only when the file changes, so marking every
 search result as kept costs a stat(), not a parse.
 """
@@ -52,6 +53,26 @@ def update(track_id, **fields):
                 _file.save(items)
                 return True
         return False
+
+
+def remove(track_id):
+    """Drop the entry for `track_id`: (its index, a copy of it), or None when it isn't in history. Nothing changes
+    when the write fails (the in-memory copy is only replaced by a saved one)."""
+    with _file.lock:
+        items = _entries()
+        for n, i in enumerate(items):
+            if i.get("id") == track_id:
+                _file.save(items[:n] + items[n + 1:])
+                return n, dict(i)
+        return None
+
+
+def restore(index, entry):
+    """Put back an entry `remove` took, at its old place (a delete that couldn't finish)."""
+    with _file.lock:
+        items = [i for i in _entries() if i.get("id") != entry["id"]]
+        items.insert(min(max(index, 0), len(items)), dict(entry))
+        _file.save(items)
 
 
 def list_recent(limit=50):

@@ -4,6 +4,8 @@ in parallel, each within BUDGET seconds, and caches the answer for a minute.
 Statuses: ONLINE = it did the real thing (resolved a stream, returned search JSON, accepted the token);
 REACHABLE = the host answered but not usefully (an error status, HTML instead of JSON, a bot wall, a rejected
 token); OFFLINE = no answer (DNS, refused, timeout); DISABLED = not configured or turned off.
+A catalog source's row (kind "catalog") is about its song metadata only: its songs play through a YouTube /
+Monochrome match, so ONLINE there never means the service's own audio is available.
 Checks never use the failover module's session, so a health check doesn't put an instance on cooldown.
 """
 import logging
@@ -20,6 +22,7 @@ import errors
 import log
 import navidrome
 import settings
+import sources
 import streamer
 import ytmusic
 
@@ -142,6 +145,20 @@ def check_listenbrainz():
     return REACHABLE, "the token isn't valid" if r.ok else f"HTTP {r.status_code}"
 
 
+CATALOG_NOTE = "metadata only; songs play through a YouTube / Monochrome match"
+
+
+def check_catalog(src):
+    """A catalog source's song search (its metadata, never audio)."""
+    try:
+        found = src.search("love", 1)
+    except Exception as e:
+        return _down(e), f"search failed: {errors.message(e, 100)} ({CATALOG_NOTE})"
+    if not found:
+        return REACHABLE, f"search found nothing ({CATALOG_NOTE})"
+    return ONLINE, f"search answered ({CATALOG_NOTE})"
+
+
 def check_github():
     return _http(f"https://github.com/{config.UPDATE_REPO}", want_json=False, method="HEAD", allow_redirects=True)
 
@@ -167,6 +184,12 @@ def plan():
     out += [("Navidrome", "navidrome", check_navidrome), ("LRCLIB lyrics", "lyrics", check_lrclib),
             ("ListenBrainz", "scrobble", check_listenbrainz), ("GitHub", "updates", check_github),
             ("PyPI", "updates", check_pypi)]
+    # Catalog sources register at start when on (sources.SOURCES); one that is off has nothing to check.
+    for src in sources.ALL:
+        if getattr(src, "catalog_only", False):
+            on = sources.get(src.key)
+            on = on if getattr(on, "catalog_only", False) else None
+            out.append((f"{src.name} catalog", "catalog", (lambda on=on: check_catalog(on)) if on else None))
     return out
 
 
@@ -186,7 +209,7 @@ def run(checks=None, budget=BUDGET):
     try:
         for i, (name, kind, fn) in enumerate(checks):
             if fn is None:
-                rows[i] = _row(name, kind, DISABLED, "not configured")
+                rows[i] = _row(name, kind, DISABLED, f"off ({CATALOG_NOTE})" if kind == "catalog" else "not configured")
             else:
                 futures[pool.submit(_timed, fn)] = i
         done, _ = wait_futures(futures, timeout=budget + 1)

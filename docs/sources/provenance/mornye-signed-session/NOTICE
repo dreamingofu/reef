@@ -1,0 +1,11 @@
+Reef signed-session host (sources/signed_session.py)
+
+Portions of this file are a Python port of the signed-session host protocol of
+Mornye (https://github.com/mornyeapp/Mornye, commit
+1d7f60f54ebe888ca8e27d0c51b3c2ae35ec6a1a, rust_backend/crates/extensions/src/
+signed_session/ and session_host.rs), Copyright (c) 2026 zarzet, used under the
+MIT License reproduced in LICENSE in this directory.
+
+The upstream repository has no NOTICE file at that commit; this file is Reef's
+own attribution. Reef's changes are listed in docs/sources/signed_session.md
+("Deviations from the upstream host"). No upstream code is loaded or executed.
