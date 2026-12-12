@@ -49,29 +49,15 @@ DEV = os.environ.get("REEF_DEV", "0").strip() == "1"
 # Rotated reef.log (1 MB x 5) lives here (default logs/). REEF_LOG_STDERR=0 (set by termux/reef-run.sh) drops the console copy.
 LOG_DIR = Path(os.environ["REEF_LOG_DIR"]) if os.environ.get("REEF_LOG_DIR") else BASE_DIR / "logs"
 LOG_STDERR = os.environ.get("REEF_LOG_STDERR", "1").strip() != "0"
-# Search source used when /api/search has no `src` (yt = YouTube, mc = Monochrome, nd = Navidrome library).
+# Search source used when /api/search has no `src` (yt, sc, sp or ap; anything else means yt).
 DEFAULT_SOURCE = os.environ.get("REEF_DEFAULT_SOURCE", "yt").strip() or "yt"
-# Monochrome tracks API instance(s), comma-separated; empty disables the source.
-TRACKS_API = [u.strip().rstrip("/") for u in os.environ.get("REEF_TRACKS_API", "https://tracks.monochrome.st").split(",") if u.strip()]
-# JioSaavn (sources/jiosaavn.py): search and play its own AAC streams. Off unless 1 (also in Settings).
-JIOSAAVN = os.environ.get("REEF_JIOSAAVN", "0").strip() == "1"
 # SoundCloud (sources/soundcloud.py): search and play its own full-length streams (HLS or MP3 files). Off unless 1
 # (also in Settings).
 SOUNDCLOUD = os.environ.get("REEF_SOUNDCLOUD", "0").strip() == "1"
-# Catalog sources (sources/*_catalog.py): search Spotify, Apple Music, Bugs, Melon or Genie and play each song through
-# a matched YouTube / Monochrome recording (never the service's own audio). Each is off unless 1 (also in Settings).
+# Catalog sources (sources/*_catalog.py): search Spotify or Apple Music and play each song through a matched YouTube
+# recording (never the service's own audio). Each is off unless 1 (also in Settings).
 SPOTIFY_WEB = os.environ.get("REEF_SPOTIFY_WEB", "0").strip() == "1"
 APPLE_MUSIC = os.environ.get("REEF_APPLE_MUSIC", "0").strip() == "1"
-BUGS_MUSIC = os.environ.get("REEF_BUGS_MUSIC", "0").strip() == "1"
-MELON_MUSIC = os.environ.get("REEF_MELON_MUSIC", "0").strip() == "1"
-GENIE_MUSIC = os.environ.get("REEF_GENIE_MUSIC", "0").strip() == "1"
-# Signed-session sources (sources/{amazon,deezer,qobuz,tidal}.py): search the service and play its own full FLAC
-# through the signed gateway, once the owner has connected it in the iPhone app's Settings. Each is off unless 1 (also
-# in Settings); turning one on takes a restart and a compatible iPhone app.
-AMAZON_MUSIC = os.environ.get("REEF_AMAZON_MUSIC", "0").strip() == "1"
-DEEZER = os.environ.get("REEF_DEEZER", "0").strip() == "1"
-QOBUZ_WEB = os.environ.get("REEF_QOBUZ_WEB", "0").strip() == "1"
-TIDAL_WEB = os.environ.get("REEF_TIDAL_WEB", "0").strip() == "1"
 # Piped / Invidious API instances, comma-separated: fallbacks for YouTube search/stream, tried only
 # when yt-dlp fails. Empty (the default) disables them.
 PIPED_INSTANCES = [u.strip().rstrip("/") for u in os.environ.get("REEF_PIPED_INSTANCES", "").split(",") if u.strip()]
@@ -119,9 +105,6 @@ YT_PERSONALIZE = os.environ.get("REEF_YT_PERSONALIZE", "0").strip() == "1"
 CHARTS_COUNTRY = (os.environ.get("REEF_CHARTS_COUNTRY", "ZZ").strip().upper() or "ZZ")[:2]
 # Artist display names (channel id or artist name -> the name to show and tag). Defaults next to history.json.
 ALIASES_FILE = Path(os.environ.get("REEF_ALIASES_FILE") or HISTORY_FILE.with_name("aliases.json"))
-# Before keeping a YouTube track, look for the same recording on Monochrome (lossless FLAC) and keep that instead;
-# silently falls back to the YouTube keep. Off by default: Monochrome is a third-party Tidal proxy (legally grey).
-KEEP_LOSSLESS = os.environ.get("REEF_KEEP_LOSSLESS", "0").strip() == "1"
 # Measure loudness (ffmpeg ebur128) of each kept track and write ReplayGain / R128 gain tags.
 REPLAYGAIN = os.environ.get("REEF_REPLAYGAIN", "1").strip() == "1"
 

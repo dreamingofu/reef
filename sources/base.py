@@ -13,7 +13,7 @@ class Source:
     # returns `url` (resolved against `base`) as the proxy may fetch it, or None to refuse it (also while the source is
     # off). With one, the proxy checks the resolved URL and every redirect hop before requesting it, sends no cookies,
     # and only serves entries that say their `protocol` (streamer._checked_entry); `playlist` checks an HLS playlist's
-    # URIs. None (the default): the proxy follows redirects as requests does (YouTube, Monochrome, Navidrome, JioSaavn).
+    # URIs. None (the default): the proxy follows redirects as requests does (YouTube, Navidrome).
     media_url = None
 
     def enabled(self):

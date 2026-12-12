@@ -1,5 +1,25 @@
 # Reef — handoff notes (resume on another machine)
 
+## UI/UX and Music integration · 2026-12-12
+
+- Worktree `reef-main-merge-ios-sources`, branch `dreamingofu/reef-main-merge-ios-sources`, base `39aa742` (main). Two
+  ordinary merges: UI/UX `ef1600e`, then Music `922b192`. Task `task_9264e35301fa` / Dispatch `ctx_f2abefeeda71`. Local
+  only: no push, signing, physical iPhone or backend deployment.
+- Conflicts: the refined UI layout won everywhere, with Music's rules in it. The named source menu lists exactly YouTube,
+  SoundCloud, Spotify and Apple Music, on older servers too. Settings has no Services section and names only those four.
+- Merged cleanly by Git but wrong together, fixed here: the matched-audio note above Search results still said "or
+  Monochrome"; `SourceCatalog.names` still named retired sources; `PRODUCT.md` still promised service settings.
+- Test fix: two `ArtworkCacheTests` read the disk right after the image arrived, but the loader shows an image before it
+  writes it. They now wait for the entry on disk. The loader is unchanged.
+- Checks (iPhone 17 simulator `A2C29F3F-589B-45A3-AFD8-090B5AA49241`, iOS 26.5, `agent-workflow xcode test`): all 435
+  `ReefTests` ran, two opt-in live probes skipped, none failed; 7 focused UI cases passed on the same code. 8 more UI
+  cases passed in an earlier run before the test fix. The two fixed tests passed 20 repeats. Results
+  `/private/tmp/claude-501/s/732690465395/scratchpad/run2/result.xcresult`, `run1/` and `run3/` beside it. Run 1 is marked
+  failed: the disk test above, and one UI case cancelled when the run was stopped on purpose.
+- Not run on the integrated tree: `SearchExperienceUITests`, 7 `MornyeLayoutUITests` and 7 `PlaybackSmokeUITests` cases.
+- Outside `ios/`, code and tests equal `922b192`. `node --test tests/js/`: 228 passed. Python: 3142 passed, 88 skipped, with
+  `tests/test_jiosaavn.py` left out (the borrowed virtualenv has no `Cryptodome`).
+
 ## iOS artwork speed and stability · 2026-12-12
 
 - Worktree `reef-artwork-speed`, branch `dreamingofu/reef-artwork-speed`, base `d74f8eb` (the refined UI-UX screens), commit `4a9ab4a`, accepted and fast-forwarded into `dreamingofu/UI/UX`. Remote SHA verified. Implemented by Claude on `5f1d525` in Task `task_395c81302ccd` / Dispatch `ctx_7e4de46e8665` (then commit `97d4b5a`), rebased in Task `task_b8dd2efdadd9` / Dispatch `ctx_98abf2140ca6`, which releases writer ownership with its report. No backend, device or layout change.
@@ -36,6 +56,55 @@ batch 3 = credentials / API / CSRF, batch 4 = updater health auth, batch 5 = JS 
 async correctness, batch 7 = tiny-art cache byte budget). The required audit / refactor work is complete; `9d71366` was
 later pushed and installed on the Android phone with the owner's authorization. Open: an unreproduced owner report
 (Home → Library stops playback), see CURRENT.
+
+## CURRENT: four music providers only (Music/Playtest, 2026-12-12)
+
+- **Request** (owner): "remove all sources except youtube, spotify, soundcloud, and apple music". Baseline
+  `dreamingofu/Music/Playtest`, `d2b8328`. Backend deployment and iPhone install pending.
+- **Providers**: `sources.ALL` / `settings.PROVIDERS` = `yt`, `sc`, `sp`, `ap`. `/api/sources`, search, lyrics search,
+  the default source, the health rows and both clients' pickers come from that list. Monochrome, JioSaavn, Bugs, Melon,
+  Genie, Amazon Music, Deezer, Qobuz and TIDAL (`store.RETIRED`) are never imported at runtime, whatever `reef.env` or
+  `settings.json` says. `/api/connections` is not registered (404). Piped / Invidious stay as YouTube fallbacks.
+- **Defaults kept**: YouTube is always on; SoundCloud, Spotify and Apple Music keep their own switches
+  (`soundcloud`, `spotify_web`, `apple_music`; off unless the owner turned them on). Nothing is switched on for them.
+- **Stored data**: untouched. Retired keys in `settings.json` / `reef.env` are ignored and left in the file; connection
+  files stay on disk; a restore counts retired settings as skipped. A default source naming a retired provider or the
+  library falls back to `REEF_DEFAULT_SOURCE` when that is a provider, else YouTube.
+- **Matching**: Spotify / Apple Music songs and `/api/replace` use YouTube only. The Monochrome FLAC upgrade on keep
+  (`keep_lossless`, `REEF_KEEP_LOSSLESS`) is gone. A stored match or manual fix that names an unsaved retired song stays
+  in `matches.json` but is not used (`matching.current`).
+- **Library**: Navidrome is storage (`sources.LIBRARY`), not a source. `sources.get` finds it for `nd:` audio, art and
+  lyrics; `sources.provider` (search, keep) never does. New contract: `GET` / `PATCH /api/settings` answer
+  `library: {enabled}`. Its presence also means the server answers a retired id from the saved copy only.
+- **Old songs**: retired ids stay valid in likes, playlists, history, backups, lyrics and deletion.
+  `/api/stream/<retired id>` serves the kept file (`downloader.open_kept`: a regular audio file under the download
+  folder, no links), else its Navidrome copy (found by name when `nd_id` was never recorded), else 404 `GONE`. Their art
+  is the Navidrome cover or 404. The web player replaces an unsaved one with YouTube's recording; the iPhone app says it
+  can't play.
+- **iPhone app against an older server** (no `library` in its settings): the library is on when its source list has
+  `nd`; only the four providers are offered; a retired song plays its Navidrome copy or nothing, never its own id, which
+  that server would send to the provider.
+- **Update order**: install this iPhone build before (or with) the server. An iPhone app older than this reads `nd` from
+  `/api/sources`, so on this server it stops using library copies: kept YouTube songs stream from YouTube, and kept
+  retired songs and library songs (`nd:`) don't play until the app is updated.
+- **Left in place, unused**: `connection_api.py`, `sources/{amazon,deezer,qobuz,tidal,tidal_direct,jiosaavn,*_catalog
+  (Korean),gateway_audio,signed_session,provider_connections}.py`, `tools/configure_tidal.py`, the streamer's
+  signed-source handling (`sources.SIGNED` is empty) and the app's `ProviderConnections*` screens, with their isolated
+  tests (`tests/legacy.py` puts the registry back per test). Removed: `sources/monochrome.py`, the web Services block,
+  the iPhone Services section and its playback connection check, and the tests of exactly those.
+- **Superseded below**: every mention of a retired provider in the dated entries describes what shipped then.
+- **Checks** (scratch venv, Python 3.14): `python -m pytest -q` 3183 passed, 88 skipped, 4 live tests deselected;
+  `node --test tests/js/` 228 passed; `node --check static/app.js`, `ruff check .`, `git diff --check` clean. On
+  `d2b8328`, 15 of the 17 tests first written in `tests/test_retired_sources.py` fail. Headless WebKit with old flags
+  on: exactly four chips, and no service rows in the Sources sheet. The root checked HTTP and browser playback itself.
+- **iPhone app**: app and both test targets compile. Codex independently ran `b9ace58` on iPhone 17
+  (`A2C29F3F-589B-45A3-AFD8-090B5AA49241`, iOS 26.5) through `agent-workflow xcode test`. All 408 `ReefTests`
+  passed, including the three cases that failed before their fixtures were updated. All six selected UI cases
+  passed. Coverage includes `SourceStripUITests` with current and older server fixtures, Library filters,
+  Settings in the tab and sheet, search and keep, and download and deletion. The earlier iPhone 17e run also
+  passed both `CatalogSourceUITests` and the download deletion failure case. Screenshots confirmed four providers
+  on both server fixtures. The iPhone 17 lock was released and the 17e remained off. Physical install and live
+  deployment are pending.
 
 ## CURRENT: SponsorBlock removed (Music/Playtest, 2026-12-12)
 

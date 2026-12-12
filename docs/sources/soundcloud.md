@@ -1,7 +1,7 @@
 # SoundCloud source (`sc`)
 
 `sources/soundcloud.py` searches SoundCloud and resolves a track to its full-length stream on SoundCloud's own
-CDN. It is registered in `sources.ALL` (after JioSaavn) but **off by default**: the `soundcloud` setting
+CDN. It is registered in `sources.ALL` (after YouTube) but **off by default**: the `soundcloud` setting
 (`REEF_SOUNDCLOUD=0`, also in Settings) must be on, and like every source it registers at start, so turning it on
 takes a restart. While off, `enabled()` is False, `search`/`resolve` refuse without touching the network, `/api/sources`
 doesn't list `sc` (an older app never sees the new id) and `/api/stream/sc:…` is a 404. Switching it off in Settings

@@ -1,5 +1,8 @@
 # Qobuz source (`qb`): provenance and behaviour
 
+> **Retired (2026-12-12).** Qobuz is no longer a Reef source: nothing at runtime imports, lists or calls it. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 `sources/qobuz.py` is a native Python port of the parts of the **qobuz-web** extension that Reef's `Source`
 interface needs: song search, one song's tags and cover art, and the song's own full-length FLAC. No upstream
 JavaScript is run or shipped.

@@ -28,14 +28,14 @@ def client():
 
 def test_get_shape(client):
     body = client.get("/api/settings").get_json()
-    assert set(body) == {"values", "schema"}
+    assert set(body) == {"values", "schema", "library"}
     keys = [r["key"] for r in body["schema"]]
     assert set(body["values"]) == set(keys) == set(settings.SCHEMA)
     for row in body["schema"]:
         assert {"key", "type", "default", "label", "help", "overridden"} <= set(row)
         assert row["type"] in ("bool", "choice", "list", "secret", "text", "urls")
     by_key = {r["key"]: r for r in body["schema"]}
-    assert by_key["default_source"]["choices"] == ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"]
+    assert by_key["default_source"]["choices"] == ["yt", "sc", "sp", "ap"]
     assert body["values"]["prefer_library"] is True and body["values"]["listenbrainz_token"] == {"set": False}
 
 
@@ -55,11 +55,11 @@ def test_env_is_the_default_and_the_file_overrides(monkeypatch, sfile):
 def test_retired_sponsorblock_settings_are_gone_and_old_files_still_load(client, sfile, monkeypatch):
     monkeypatch.setattr(app.log, "recent", lambda: [])
     sfile.write_text(json.dumps({"sponsorblock_keep": True, "sponsorblock_play": True, "prefer_library": False,
-                                 "keep_lossless": True}))
+                                 "lrc_sidecar": True}))
     for path in ("/api/settings", "/api/diagnostics"):
         r = client.get(path)
         assert r.status_code == 200 and "sponsorblock" not in r.get_data(as_text=True).lower()
-    assert settings.get("prefer_library") is False and settings.get("keep_lossless") is True
+    assert settings.get("prefer_library") is False and settings.get("lrc_sidecar") is True
     for key in ("sponsorblock_keep", "sponsorblock_play"):
         r = client.patch("/api/settings", json={key: True})
         assert r.status_code == 400 and "unknown setting" in r.get_json()["error"]
@@ -68,18 +68,18 @@ def test_retired_sponsorblock_settings_are_gone_and_old_files_still_load(client,
 
 
 def test_patch_validates_everything_before_writing(client, sfile):
-    for bad in ({"replaygain": "yes"}, {"default_source": "spotify"}, {"nope": True},
+    for bad in ({"replaygain": "yes"}, {"default_source": "spotify"}, {"default_source": "mc"}, {"default_source": "nd"}, {"nope": True},
                 {"lyrics_providers": ["lrclib", "lrclib"]}, {"lyrics_providers": ["genius"]},
                 {"listenbrainz_token": "has space"}, {"listenbrainz_token": 5}, {"ytmusic": 1},
                 {"replaygain": False, "default_source": "zz"}, [], "x"):
         r = client.patch("/api/settings", json=bad)
         assert r.status_code == 400 and r.get_json()["error"], bad
     assert not sfile.exists()
-    r = client.patch("/api/settings", json={"replaygain": False, "default_source": "mc",
+    r = client.patch("/api/settings", json={"replaygain": False, "default_source": "sp",
                                             "lyrics_providers": ["lrclib"]})
     assert r.status_code == 200
     v = r.get_json()["values"]
-    assert (v["replaygain"], v["default_source"], v["lyrics_providers"]) == (False, "mc", ["lrclib"])
+    assert (v["replaygain"], v["default_source"], v["lyrics_providers"]) == (False, "sp", ["lrclib"])
     over = {row["key"] for row in r.get_json()["schema"] if row["overridden"]}
     assert over == {"replaygain", "default_source", "lyrics_providers"}
 
@@ -124,11 +124,11 @@ def test_ytmusic_and_default_source_follow_the_settings(monkeypatch):
     settings.update({"ytmusic": False})
     assert not ytmusic.enabled()
     monkeypatch.setattr(config, "DEFAULT_SOURCE", "yt")
-    monkeypatch.setitem(sources.SOURCES, "mc", sources.monochrome.SOURCE)
-    settings.update({"default_source": "mc"})
-    assert sources.default_key() == "mc"
-    settings.update({"default_source": "nd"})  # not enabled here (no Navidrome credentials): YouTube
-    assert "nd" not in sources.SOURCES and sources.default_key() == "yt"
+    monkeypatch.setitem(sources.SOURCES, "sc", sources.soundcloud.SOURCE)
+    settings.update({"default_source": "sc"})
+    assert sources.default_key() == "sc"
+    settings.update({"default_source": "sp"})  # not on here: YouTube
+    assert "sp" not in sources.SOURCES and sources.default_key() == "yt"
 
 
 def test_diagnostics_reports_effective_values(client, monkeypatch):
@@ -146,14 +146,14 @@ LONG_USERINFO = "demo:" + "synthetic-pass" * 10 + "@example.invalid/api?api_key=
 def test_invalid_url_error_never_echoes_userinfo(client, sfile, url):
     """The message cuts the URL; the userinfo is masked first, so the cut can't keep part of a password."""
     with pytest.raises(ValueError) as caught:
-        settings.update({"tracks_api": [url]})
+        settings.update({"piped_instances": [url]})
     assert "synthetic" not in str(caught.value) and "demo:" not in str(caught.value)
-    r = client.patch("/api/settings", json={"tracks_api": [url]})
+    r = client.patch("/api/settings", json={"piped_instances": [url]})
     assert r.status_code == 400 and "URL" in r.get_json()["error"]
     assert "synthetic" not in r.get_data(as_text=True) and not sfile.exists()
 
 
 def test_credentialed_urls_are_still_accepted_and_stored_raw(sfile):
     url = "https://demo:synthetic-pass@example.invalid/api?api_key=synthetic-token"
-    settings.update({"tracks_api": [url]})
-    assert settings.get("tracks_api") == [url]
+    settings.update({"piped_instances": [url]})
+    assert settings.get("piped_instances") == [url]

@@ -74,7 +74,7 @@ final class CatalogSourceUITests: XCTestCase {
         waitUntil { picker.value as? String == "Spotify, Matched audio" }
         let note = app.descendants(matching: .any)["search.source.matched"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 5))
-        XCTAssertEqual(note.label, "Spotify songs play as a matched recording from YouTube or Monochrome.")
+        XCTAssertEqual(note.label, "Spotify songs play as a matched recording from YouTube.")
     }
 
     @MainActor

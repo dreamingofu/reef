@@ -129,7 +129,7 @@ final class FixtureServer: Sendable {
         let fourth = segments.count > 3 ? segments[3] : ""
         switch (method, head, segments.count) {
         case ("GET", "health", 1):
-            return .ok(["reef": "ok", "sources": ["yt", "mc", "nd"]])
+            return .ok(["reef": "ok", "sources": Fixtures.sources.compactMap { $0["key"] }])
         case ("GET", "sources", 1):
             return .ok(Fixtures.sources)
         case ("GET", "home", 1):
@@ -160,7 +160,7 @@ final class FixtureServer: Sendable {
             case "js": return .ok(Fixtures.jioSaavnSongs.map { wire($0, state) })
             case let key where Fixtures.catalogSongs[key] != nil:
                 return .ok((Fixtures.catalogSongs[key] ?? []).map { wire($0, state) })
-            case let key where Fixtures.allSourcesRows.contains(where: { $0["key"] as? String == key }):
+            case let key where Fixtures.allSourcesSongs[key] != nil:
                 return .ok((Fixtures.allSourcesSongs[key] ?? []).map { wire($0, state) })
             default: return .error(400, "unknown source")
             }
@@ -386,8 +386,10 @@ final class FixtureServer: Sendable {
             }
             return .json(202, ["queued": queued, "skipped": skipped])
         case ("GET", "settings", 1):
-            return .ok(["values": ["prefer_library": true, "yt_personalize": false, "ytmusic": true,
-                                   "autoplay_radio": true], "schema": []])
+            let values: [String: Any] = ["prefer_library": true, "yt_personalize": false, "ytmusic": true,
+                                         "autoplay_radio": true]
+            let body: [String: Any] = ["values": values, "schema": [Any]()]
+            return .ok(Fixtures.isOlderServer ? body : body.merging(["library": ["enabled": true]]) { $1 })
         case ("POST", "match", 1):
             guard let title = body?["title"] as? String, !title.isEmpty else {
                 return .error(400, "title is required (artist and album must be text)")

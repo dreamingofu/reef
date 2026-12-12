@@ -69,7 +69,8 @@ test("swap drops instead of duplicating an id", () => {
 
 test("canReplace", () => {
   for (const b of ["GONE", "REGION", "MEMBERS_OR_PAID"]) assert.equal(M.canReplace(t("dQw4w9WgXcQ"), b), true);
-  assert.equal(M.canReplace(t("mc:123"), "GONE"), true);
+  for (const k of ["mc", "js", "bg", "ml", "gn", "am", "dz", "qb", "td"]) assert.equal(M.canReplace(t(`${k}:123`), "GONE"), true, k); // retired: only YouTube has it now
+  for (const k of ["sc", "sp", "ap", "zz"]) assert.equal(M.canReplace(t(`${k}:123`), "GONE"), false, k);
   for (const b of ["LOGIN_REQUIRED", "BOT_WALL", "NETWORK", "UNKNOWN", null]) assert.equal(M.canReplace(t("dQw4w9WgXcQ"), b), false);
   assert.equal(M.canReplace(t("nd:abc"), "GONE"), false);           // library tracks: no
   assert.equal(M.canReplace(ph("1"), "GONE"), false);

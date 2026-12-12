@@ -1,5 +1,8 @@
 # Direct provider connections (native app)
 
+> **Retired (2026-12-12).** The four services below are no longer a Reef source: nothing at runtime imports, lists or calls them. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 How the iPhone app connects the four provider services (Amazon Music `am`, Deezer `dz`, Qobuz `qb`, TIDAL `td`)
 through the owner's own Reef server. The retired third-party gateway (`api.zarz.moe`, `reef://session-grant`, `v2grant`)
 is gone: the app refuses its pages and links everywhere. Server side: `docs/sources/connections.md` and

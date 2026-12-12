@@ -24,7 +24,7 @@ Reef searches a listener's enabled sources and their Navidrome library. A listen
 - Search supports songs, artists, albums, playlists, lyrics, and pasted links through the enabled sources. Recent searches and suggestions help listeners return to prior queries.
 - The mini player follows the listener across tabs. Now Playing contains transport controls, queue, lyrics, and AirPlay when available.
 - Library brings together liked songs, downloads, playlists, and recent server albums. Downloads run on the server and expose progress and recovery states in the app.
-- Settings manages the Reef server connection and available services.
+- Settings manages the Reef server connection and shows its status and search sources.
 
 ## Capabilities and Constraints
 

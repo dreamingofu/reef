@@ -20,7 +20,7 @@ import pytest
 import requests
 from requests.structures import CaseInsensitiveDict
 
-import app
+import legacy
 import config
 import errors
 import settings
@@ -29,6 +29,8 @@ import streamer
 from sources import amazon, deezer, qobuz, signed_session, tidal
 from sources import gateway_audio as audio
 
+app = legacy.app  # with the connections Blueprint the real app no longer registers
+
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 DZ_FIXTURE = Path("/tmp/reef-deezer-root-fixture")
@@ -36,7 +38,6 @@ AM_FIXTURE = Path("/tmp/reef-amazon-root-fixture")
 needs_ffmpeg = pytest.mark.skipif(not (os.path.exists(FFMPEG) and os.path.exists(FFPROBE)), reason="needs ffmpeg")
 
 FLAGS = {"am": "amazon_music", "dz": "deezer", "qb": "qobuz_web", "td": "tidal_web"}
-ALL14 = ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"]
 TICKET = "tkt_SECRET_9f8e7d6c5b4a"
 LEAKS = (TICKET, "SECRET", "hdnea", "Signature", "Key-Pair-Id", "X-Zarz", "zarz", "/tmp", "/private", "/var/",
          "reef-audio-", "sha256", "materialized", "Traceback")
@@ -292,6 +293,7 @@ def env(monkeypatch, tmp_path):
     """Settings in a temp file (all four flags off), the fake host as the process-wide one, streamer's pools faked,
     its caches empty; `on(key)` builds that source's actual adapter on fakes, switches its flag on and registers it
     (as a restart with the flag on would)."""
+    legacy.install(monkeypatch)
     monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
     monkeypatch.setattr(config, "PASSWORD", "")
     monkeypatch.setattr(config, "OPEN", False)
@@ -393,9 +395,8 @@ def files_under(path):
 
 # ---------- registry, flags, list ----------
 
-def test_fourteen_sources_with_the_four_off_by_default(env):
-    assert [s.key for s in sources.ALL] == ALL14
-    assert settings.SCHEMA["default_source"]["choices"] == ALL14
+def test_the_four_are_off_by_default_and_not_sources(env):
+    assert not {s.key for s in sources.ALL} & set(FLAGS)
     for key, flag in FLAGS.items():
         assert settings.SCHEMA[flag]["type"] == "bool" and settings.get(flag) is False
         src = sources.SIGNED[key][0]
@@ -403,7 +404,6 @@ def test_fourteen_sources_with_the_four_off_by_default(env):
         d = src.describe()
         assert d["can_keep"] is False and d["playback"] == "direct" and d["requires_connection"] is True
         assert d["catalog_only"] is False
-    assert {getattr(config, n) for n in ("AMAZON_MUSIC", "DEEZER", "QOBUZ_WEB", "TIDAL_WEB")} == {False}
 
 
 def test_flags_off_unregistered_routes_are_refused_without_any_request(env):
@@ -1294,7 +1294,8 @@ def test_dependency_and_refusals_are_typed(env, monkeypatch):
     assert_clean(r)
 
 
-def test_failure_binding_trusts_only_the_called_source():
+def test_failure_binding_trusts_only_the_called_source(monkeypatch):
+    legacy.install(monkeypatch)
     e = qobuz.ConnectionNeeded("Qobuz isn't connected", reason="not_connected")
     assert sources.failure("qb", e).provider == "qb"
     assert sources.failure("td", e).code == "source_unavailable"  # another source's error is not Tidal's

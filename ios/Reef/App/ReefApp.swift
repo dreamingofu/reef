@@ -16,7 +16,6 @@ struct ReefApp: App {
                 .environment(dependencies.playlists)
                 .environment(dependencies.jobs)
                 .environment(dependencies.sources)
-                .environment(dependencies.connections)
                 .environment(dependencies.searchHistory)
                 .environment(\.artworkLoader, dependencies.artwork)
                 .environment(\.artworkResolver, dependencies.spotifyArtwork)

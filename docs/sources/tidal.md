@@ -1,5 +1,8 @@
 # Tidal (`sources/tidal.py`, `sources/gateway_audio.py`)
 
+> **Retired (2026-12-12).** TIDAL is no longer a Reef source: nothing at runtime imports, lists or calls it. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Key `td`, name Tidal. Song search, one song's tags and cover art from TIDAL's public web endpoints; the song's own
 full-length lossless audio from **Reef's direct TIDAL client** ([tidal_direct.md](tidal_direct.md)) through the
 default connection service ([direct_providers.md](direct_providers.md)). Off unless the `tidal_web` setting is on.

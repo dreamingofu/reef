@@ -12,7 +12,7 @@ struct SourceCatalogRefreshTests {
     private let catalog = SourceCatalog()
 
     static let one = #"[{"key":"yt","name":"YouTube","default":true}]"#
-    static let two = #"[{"key":"yt","name":"YouTube","default":true},{"key":"qb","name":"Qobuz","requires_connection":true}]"#
+    static let two = #"[{"key":"yt","name":"YouTube","default":true},{"key":"sc","name":"SoundCloud"}]"#
 
     private func api(_ server: ServerAddress) -> ReefAPI {
         ReefAPI(server: server, transport: transport)
@@ -36,7 +36,7 @@ struct SourceCatalogRefreshTests {
         #expect(keys(on: a) == ["yt"])  // no loading flash
         #expect(transport.succeed(host: "a.test", path: "/api/sources", body: Self.two))
         await refresh.value
-        #expect(keys(on: a) == ["yt", "qb"])
+        #expect(keys(on: a) == ["yt", "sc"])
     }
 
     @Test func aFailedRefreshKeepsTheList() async {
@@ -67,7 +67,7 @@ struct SourceCatalogRefreshTests {
         await second.value
         #expect(transport.succeed(host: "a.test", path: "/api/sources", body: Self.one))
         await first.value
-        #expect(keys(on: a) == ["yt", "qb"])
+        #expect(keys(on: a) == ["yt", "sc"])
     }
 
     @Test func aRefreshFromBeforeABACannotResurrectTheOldList() async {

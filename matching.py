@@ -22,6 +22,7 @@ import time
 import unicodedata
 
 import config
+import history
 import store
 import tagging
 
@@ -276,6 +277,18 @@ def cached(key, now=None):
         if not e.get("manual") and (now or time.time()) - (e.get("at") or 0) > AUTO_TTL:
             return None
         return dict(e)
+
+
+def current(key):
+    """`cached(key)`, unless it names a song of a retired provider that isn't kept: nothing plays that any more, so the
+    key is matched again. The entry itself stays in matches.json."""
+    e = cached(key)
+    return e if e and usable(e["id"]) else None
+
+
+def usable(track_id):
+    """Whether something can still play `track_id`: a retired provider's song only from its kept copy."""
+    return store.source_of(track_id) not in store.RETIRED or history.get(track_id) is not None
 
 
 def remember(key, track, score=None, manual=False, now=None):

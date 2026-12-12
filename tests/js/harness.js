@@ -21,7 +21,6 @@ const CORES = Object.freeze({
   "player-core": "PC",
   "sheet-core": "SH",
   "discovery-core": "DC",
-  "services-core": "SV",
 });
 
 const marker = (name, edge) => `// ==== ${name}:${edge} ====`;

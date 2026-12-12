@@ -279,15 +279,14 @@ def test_diagnostics(client, monkeypatch, logging_setup):
 
 def test_diagnostics_hides_credentials_in_configured_urls(client, monkeypatch):
     url = "https://user:secret@example.test/api?key=secret&region=eu"
-    monkeypatch.setattr(config, "TRACKS_API", [url])
     monkeypatch.setattr(config, "PIPED_INSTANCES", [url])
     monkeypatch.setattr(config, "INVIDIOUS_INSTANCES", ["http://[fd7a:115c:a1e0::1]:3000/?token=secret"])
     monkeypatch.setattr(config, "NAVIDROME_URL", "http://admin:secret@127.0.0.1:4533")
     raw = client.get("/api/diagnostics").get_data(as_text=True)
     assert "secret" not in raw and "user" not in raw and "admin" not in raw
     cfg = json.loads(raw)["config"]
-    assert cfg["tracks_api"][0].startswith("https://example.test/api?key=len=6,sha1=")
-    assert "&region=len=2,sha1=" in cfg["tracks_api"][0]
+    assert cfg["piped"][0].startswith("https://example.test/api?key=len=6,sha1=")
+    assert "&region=len=2,sha1=" in cfg["piped"][0]
     assert cfg["invidious"][0].startswith("http://[fd7a:115c:a1e0::1]:3000/?token=len=6")
     assert cfg["navidrome"]["url"] == "http://127.0.0.1:4533"
 
@@ -310,12 +309,11 @@ def test_error_responses_mask_credentials_before_cutting(client, monkeypatch, tm
     r = client.get("/api/search?q=x&filter=videos")
     assert r.status_code == 502 and not any(s in r.get_data(as_text=True) for s in ("synth", "demo"))
     monkeypatch.setattr(app, "_find_song", fail)
-    monkeypatch.setattr(app.sources, "get", lambda key: None)  # no Monochrome: YouTube Music is the only source
     dead = {"id": "dQw4w9WgXcQ", "title": "Song", "channel": "Artist", "source": "yt"}
     r = client.post("/api/replace", json={"track": dead})
     assert r.status_code == 502 and r.get_json()["error"].startswith("YouTube Music: zzz")
     assert not any(s in r.get_data(as_text=True) for s in ("synth", "demo"))
-    r = client.patch("/api/settings", json={"tracks_api": ["ftp://demo:synthetic-pass@example.invalid/x"]})
+    r = client.patch("/api/settings", json={"piped_instances": ["ftp://demo:synthetic-pass@example.invalid/x"]})
     assert r.status_code == 400 and "not an http(s) URL" in r.get_json()["error"]
     assert "synthetic-pass" not in r.get_data(as_text=True)
 

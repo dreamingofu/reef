@@ -8,7 +8,6 @@ final class AppDependencies {
     let library = LibraryModel()
     let playlists = PlaylistStore()
     let sources: SourceCatalog
-    let connections: ProviderConnections
     let jobs: KeepJobsModel
     let artwork: ArtworkLoader
     let spotifyArtwork: SpotifyArtworkResolver
@@ -24,7 +23,6 @@ final class AppDependencies {
         let engine: any MediaEngine
         let defaults: UserDefaults
         let sessions: (any PlaybackSessionStoring)?
-        let authenticator: (any WebAuthenticating)?
         let artworkDisk: ArtworkDiskCache?
         /// Which Spotify art and artist photos were chosen (never the covers themselves).
         let artworkChoices: ArtworkDiskCache?
@@ -35,8 +33,6 @@ final class AppDependencies {
             engine = SimulatedMediaEngine()
             defaults = Self.fixtureDefaults()
             sessions = Self.fixtureSessions(keep: configuration.keepsFixtureSession)
-            // Verification pages are never opened under fixtures: a fake answers from the launch arguments.
-            authenticator = FixtureWebAuthenticator(mode: configuration.fixtureWebAuth)
             artworkDisk = nil
             artworkChoices = nil
         } else {
@@ -45,7 +41,6 @@ final class AppDependencies {
             defaults = .standard
             // The unit tests' host app never reads or writes the simulator's saved session.
             sessions = configuration.isUnitTestHost ? nil : FileSessionStore.standard()
-            authenticator = nil
             // Nor its saved covers: unit tests give their loaders their own folders.
             artworkDisk = configuration.isUnitTestHost ? nil : ArtworkDiskCache.standard()
             artworkChoices = configuration.isUnitTestHost ? nil : ArtworkDiskCache.standardIndexes()
@@ -55,7 +50,6 @@ final class AppDependencies {
         engine = AVPlayerEngine()
         defaults = .standard
         sessions = FileSessionStore.standard()
-        authenticator = nil
         artworkDisk = ArtworkDiskCache.standard()
         artworkChoices = ArtworkDiskCache.standardIndexes()
         #endif
@@ -64,8 +58,6 @@ final class AppDependencies {
         let sources = SourceCatalog()
         self.settings = settings
         self.sources = sources
-        connections = ProviderConnections(catalog: sources, currentServer: { settings.address },
-                                          authenticator: authenticator)
         artwork = ArtworkLoader(transport: transport, server: settings.address, disk: artworkDisk)
         let spotifyArtwork = SpotifyArtworkResolver(api: { settings.api }, disk: artworkChoices)
         self.spotifyArtwork = spotifyArtwork
@@ -88,13 +80,6 @@ final class AppDependencies {
             listens: ListenReporter(sender: APIListenSender(), background: SystemBackgroundTasks())
         )
         audioSession.forwardEvents(to: playback)
-        // A Connect, a Disconnect or the owner's Refresh can change which id a track streams: the same server's
-        // policy is asked again. The closure holds the loader, player and settings, never `connections` itself.
-        let policyLoader = policyLoader
-        let playback = playback
-        connections.sourcesChanged = { api in
-            await policyLoader.load(using: api, into: playback, currentServer: { settings.address })
-        }
         remoteCommands.bind(to: playback)
         jobs.onKeepFinished = Self.keepFinishedHandler(library: library, settings: settings)
         library.onKeptDeleted = { [jobs] ids, server in jobs.keptCopyDeleted(ids, on: server) }
@@ -135,8 +120,8 @@ final class AppDependencies {
         }
     }
 
-    /// The server address changed: stop playback and forget everything the old server said (its source list and
-    /// service connections too, even when the address comes back: A → B → A).
+    /// The server address changed: stop playback and forget everything the old server said (its source list
+    /// too, even when the address comes back: A → B → A).
     func serverDidChange() {
         // First, so a cover asked for while the rest resets already belongs to the new server.
         artwork.serverDidChange(to: settings.address)
@@ -145,7 +130,6 @@ final class AppDependencies {
         policyLoader.serverDidChange()
         playback.serverDidChange(to: settings.api)
         sources.serverDidChange()
-        connections.serverDidChange()
         lyrics.reset()
         Task { await refreshPlaybackPolicy() }
         library.serverDidChange()

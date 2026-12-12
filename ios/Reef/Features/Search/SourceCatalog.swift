@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// The server's sources (`GET /api/sources`), for the Search source picker and "Keep". One per app.
+/// The server's music providers (`GET /api/sources`), for the Search source picker and "Keep". One per app. Anything else
+/// an older server still lists (its library, retired providers) is left out.
 @MainActor
 @Observable
 final class SourceCatalog {
@@ -35,13 +36,13 @@ final class SourceCatalog {
     }
 
     /// Whether a track can be kept: the server says per source; until it has (or for a source it doesn't list), only
-    /// the sources known to keep can (YouTube, Monochrome, JioSaavn): never the library or a catalog source.
+    /// YouTube can: never the library, a catalog source or a retired provider.
     func canKeep(_ track: Track, on server: ServerAddress) -> Bool {
         guard !track.isPlaceholder else { return false }
         return source(track.sourceKey, on: server)?.canKeep ?? Self.keepsWithoutList.contains(track.sourceKey)
     }
 
-    static let keepsWithoutList: Set<String> = ["yt", "mc", "js"]
+    static let keepsWithoutList: Set<String> = ["yt"]
 
     /// The catalog source a track's audio is matched for ("Spotify" for an `sp:` track), else nil: the server's
     /// row when this server's list is loaded, else the catalog sources this app knows.
@@ -58,18 +59,15 @@ final class SourceCatalog {
     func names(of keys: [String], on server: ServerAddress) -> String {
         guard !keys.isEmpty else { return "None turned on" }
         let names = keys.compactMap { key in
-            source(key, on: server)?.name ?? SourceInfo.catalogNames[key] ?? ProviderKey(rawValue: key)?.name
-                ?? Self.knownNames[key]
+            source(key, on: server)?.name ?? SourceInfo.catalogNames[key] ?? Self.knownNames[key]
         }
         let unnamed = keys.count - names.count
         let rest = unnamed == 0 ? [] : [unnamed == 1 ? "1 other source" : "\(unnamed) other sources"]
         return (names + rest).joined(separator: ", ")
     }
 
-    /// The sources that are neither a catalog nor a provider service, as Reef's server names them.
-    private static let knownNames = [
-        "yt": "YouTube", "mc": "Monochrome", "nd": "Library", "js": "JioSaavn", "sc": "SoundCloud",
-    ]
+    /// The providers that aren't a catalog, as Reef's server names them.
+    private static let knownNames = ["yt": "YouTube", "sc": "SoundCloud"]
 
     /// Loads once per server (again after a failure); a load already on its way is left to finish.
     func load(using api: ReefAPI) async {
@@ -80,7 +78,7 @@ final class SourceCatalog {
         sources = .loading
         let result: LoadState<[SourceInfo]>
         do {
-            result = .loaded(try await api.sources())
+            result = .loaded(try await Self.providers(using: api))
         } catch {
             result = .failed(ReefAPIError.message(for: error))
         }
@@ -88,7 +86,7 @@ final class SourceCatalog {
         sources = result
     }
 
-    /// Asks the same server again (after a Connect, a Disconnect, or the owner turning a source on): the list on
+    /// Asks the same server again (after the owner turned a source on): the list on
     /// screen stays until the answer, and a failed refresh keeps it. Only for the server this catalog holds; a
     /// refresh never adopts another one, and one that lands after a newer load or refresh is dropped.
     func refresh(using api: ReefAPI) async {
@@ -97,13 +95,17 @@ final class SourceCatalog {
         let current = generation
         let result: LoadState<[SourceInfo]>
         do {
-            result = .loaded(try await api.sources())
+            result = .loaded(try await Self.providers(using: api))
         } catch {
             result = .failed(ReefAPIError.message(for: error))
         }
         guard current == generation, stateServer == api.server else { return }
         if case .failed = result, sources.isLoaded { return }
         sources = result
+    }
+
+    private static func providers(using api: ReefAPI) async throws -> [SourceInfo] {
+        try await api.sources().filter { TrackID.providers.contains($0.key) }
     }
 
     /// The server changed: forget its list, and drop every load or refresh still on its way (even one for an address

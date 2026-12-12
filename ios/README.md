@@ -28,7 +28,11 @@ status, evidence, signing / physical gates and update instructions `RELEASE_STAT
   edits kept) and repeat off / all / one (Next still moves on). Import placeholders (`pq:`) are matched with
   `POST /api/match` before they play, in place; not found or a failed lookup stops with what to do, never skips.
   `StreamPolicy` (`/api/sources` + `/api/settings`, read only) streams a kept track's library copy (`nd_id`) when
-  the server allows it, falls back to the canonical id once per selection, never streams a disabled source.
+  the server allows it, falls back to the canonical id once per selection, never streams a disabled source. The
+  providers are YouTube, SoundCloud, Spotify and Apple Music (`TrackID.providers`), whatever else a server lists. The
+  library is on when `/api/settings` says `library: {enabled: true}`, or, on an older server that sends no `library`,
+  when `/api/sources` lists `nd`. A retired provider's song (`TrackID.retiredNames`) plays only its saved copy: `nd_id`,
+  else its own id on a server that sends `library` (it answers that from the saved file); never on an older one.
   `PlaybackSession` saves queue / position / modes per server (`FileSessionStore`, atomic JSON in Application
   Support); launch and server switches restore paused without loading. `ListenRecord` / `ListenReporter` report
   `POST /api/listens` with the seconds actually heard (seeks fenced until the engine completes them, stalls /

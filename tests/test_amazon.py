@@ -285,8 +285,8 @@ def private_files(tmp_path):
 
 def test_off_unregistered_and_described_truthfully():
     src = amazon.SOURCE
-    assert settings.SCHEMA[amazon.FLAG]["type"] == "bool" and settings.get(amazon.FLAG) is False and src.enabled() is False
-    assert "am" not in sources.SOURCES and [s for s in sources.ALL if s.key == "am"] == [src]
+    assert amazon.FLAG not in settings.SCHEMA and src.enabled() is False  # retired: no setting turns it on
+    assert "am" not in sources.SOURCES and "am" not in [s.key for s in sources.ALL]
     d = src.describe()
     assert d["key"] == "am" and d["name"] == "Amazon Music" and d["can_keep"] is False and d["codec_label"] == "FLAC"
     assert d["requires_connection"] is True and d["playback"] == "direct" and d["catalog_only"] is False

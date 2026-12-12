@@ -1,11 +1,19 @@
-"""Registry of search/stream sources. Track ids are "<key>:<native id>"; bare ids are YouTube."""
+"""Registry of the music providers Reef searches and streams, plus its own saved-music library.
+
+Providers: YouTube (yt), SoundCloud (sc), Spotify (sp) and Apple Music (ap), nothing else. Track ids are
+"<key>:<native id>"; bare ids are YouTube. The Navidrome library (nd) is internal: `get` finds it for a saved song's
+audio, art and lyrics, but it is never listed, searched or a default source.
+
+Other providers were retired (store.RETIRED). Their modules are left for their isolated tests only (tests/legacy.py): nothing
+here imports one, whatever an old setting or reef.env says. Ids they issued stay valid in likes, playlists, history and
+backups (store.KEYS), and a song kept from one plays from its saved copy (app._saved_stream).
+"""
 import re
 
 import errors
 import settings
 
-from . import (amazon, apple_catalog, bugs_catalog, deezer, genie_catalog, invidious, jiosaavn, melon_catalog,
-               monochrome, navidrome_src, piped, qobuz, soundcloud, spotify_catalog, tidal, youtube)
+from . import apple_catalog, invidious, navidrome_src, piped, soundcloud, spotify_catalog, youtube
 
 _PREFIX = re.compile(r"^([a-z]{2}):(.+)$")
 
@@ -16,24 +24,26 @@ for _key, _mod in (("piped_instances", piped), ("invidious_instances", invidious
         youtube.search_fallbacks.append(_mod.search)
         youtube.resolve_fallbacks.append(_mod.resolve)
 
-# Every implemented source, in chip order; SOURCES keeps the enabled ones (each new one is off by default; turning it
-# on takes a restart). `catalog` lists the registry entries that have no adapter yet: they are never registered here.
-# The catalog sources (catalog_only) play through a matched YouTube / Monochrome recording (catalog_matching); the
-# signed ones (SIGNED) play their service's own FLAC once the owner connected it (connection_api).
-ALL = [youtube.SOURCE, monochrome.SOURCE, navidrome_src.SOURCE, jiosaavn.SOURCE, soundcloud.SOURCE,
-       spotify_catalog.SOURCE, apple_catalog.SOURCE, bugs_catalog.SOURCE, melon_catalog.SOURCE, genie_catalog.SOURCE,
-       amazon.SOURCE, deezer.SOURCE, qobuz.SOURCE, tidal.SOURCE]
+# Every provider, in chip order; SOURCES keeps the ones that are on (YouTube always; turning another on takes a
+# restart). The catalog sources (catalog_only) play through a matched YouTube recording (catalog_matching).
+ALL = [youtube.SOURCE, soundcloud.SOURCE, spotify_catalog.SOURCE, apple_catalog.SOURCE]
 SOURCES = {s.key: s for s in ALL if s.enabled()}
+LIBRARY = navidrome_src.SOURCE  # internal storage, never in SOURCES
 
-# The signed-session sources: key -> (the adapter, whether registered or not; its own error class). Fixed: a failure
-# is bound to one of them only here, never from a request's or an exception's text.
-SIGNED = {"am": (amazon.SOURCE, amazon.AmazonError), "dz": (deezer.SOURCE, deezer.DeezerError),
-          "qb": (qobuz.SOURCE, qobuz.QobuzError), "td": (tidal.SOURCE, tidal.TidalError)}
-SIGNED_FLAGS = {amazon.FLAG: "am", deezer.FLAG: "dz", qobuz.FLAG: "qb", tidal.FLAG: "td"}  # Settings key -> source
+# Signed-session sources, key -> (adapter, its error class), and their Settings keys: all retired, so both stay empty.
+# The streamer's and the app's handling of them does nothing then; the legacy tests fill these in.
+SIGNED = {}
+SIGNED_FLAGS = {}
+
+
+def provider(key):
+    """The provider `key` when it is on: what may be searched, listed or kept from."""
+    return SOURCES.get(key)
 
 
 def get(key):
-    return SOURCES.get(key)
+    """What a track id of `key` plays from: a provider that is on, or the library once Navidrome is configured."""
+    return SOURCES.get(key) or (LIBRARY if key == LIBRARY.key and LIBRARY.enabled() else None)
 
 
 def parse(track_id):

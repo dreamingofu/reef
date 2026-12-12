@@ -142,12 +142,12 @@ def test_acceptable_needs_known_alike_artist():
 
 
 def test_at_most_two_queries_and_bounded_candidates(monkeypatch):
-    yt, mc = Audio("yt", [COVER] * 40), Audio("mc", [])
-    register(monkeypatch, yt, mc)
+    yt = Audio("yt", [COVER] * 40)
+    register(monkeypatch, yt)
     with pytest.raises(cm.NoMatch):
         cm.resolve_catalog(Catalog(), "x" * 22)
-    assert len(yt.searches) + len(mc.searches) == cm.MAX_QUERIES
-    assert all(limit == cm.CANDIDATES for _, limit in yt.searches + mc.searches)
+    assert len(yt.searches) == cm.MAX_QUERIES
+    assert all(limit == cm.CANDIDATES for _, limit in yt.searches)
 
 
 def test_title_only_second_query_with_one_source(monkeypatch):
@@ -158,18 +158,27 @@ def test_title_only_second_query_with_one_source(monkeypatch):
     assert [q for q, _ in yt.searches] == ["Never Gonna Give You Up Rick Astley", "Never Gonna Give You Up"]
 
 
-def test_monochrome_when_youtube_has_nothing(monkeypatch):
+@pytest.mark.parametrize("key, name", [("sp", "Spotify"), ("ap", "Apple Music")])
+def test_catalog_songs_match_on_youtube_only(monkeypatch, key, name):
+    """A retired provider is never asked, even registered and holding the very song YouTube doesn't have."""
     yt, mc = Audio("yt", [COVER]), Audio("mc", [MC_GOOD])
     register(monkeypatch, yt, mc)
-    entry = cm.resolve_catalog(Catalog(), "x" * 22)
-    assert entry["matched"]["id"] == "mc:12345" and mc.resolved == [("12345", None)] and yt.resolved == []
+    cat = Catalog()
+    cat.key, cat.name = key, name
+    with pytest.raises(cm.NoMatch):
+        cm.resolve_catalog(cat, "x" * 22)
+    yt.results = [GOOD]
+    matched = cm.resolve_catalog(cat, "x" * 22)["matched"]
+    assert (matched["id"], matched["source"], matched["origin"]) == (GOOD["id"], "yt", f"{key}:" + "x" * 22)
+    assert mc.searches == [] and mc.resolved == [] and cm.AUDIO_KEYS == ("yt",)
 
 
-def test_disabled_source_is_never_searched_or_resolved(monkeypatch):
+def test_disabled_youtube_is_never_searched_or_resolved(monkeypatch):
     yt, mc = Audio("yt", [GOOD], on=False), Audio("mc", [MC_GOOD])
     register(monkeypatch, yt, mc)
-    assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["source"] == "mc"
-    assert yt.searches == [] and yt.resolved == []
+    with pytest.raises(cm.SourceUnavailable):
+        cm.resolve_catalog(Catalog(), "x" * 22)
+    assert yt.searches == [] and yt.resolved == [] and mc.searches == []
 
 
 def test_no_audio_source_on_is_source_unavailable(monkeypatch):
@@ -179,7 +188,7 @@ def test_no_audio_source_on_is_source_unavailable(monkeypatch):
 
 
 def test_never_resolves_through_another_catalog_source(monkeypatch):
-    fake = Audio("mc", [MC_GOOD])
+    fake = Audio("yt", [GOOD])
     fake.catalog_only = True
     register(monkeypatch, fake)
     with pytest.raises(cm.SourceUnavailable):
@@ -226,12 +235,13 @@ def test_cached_match_skips_the_search_and_stays_per_catalog_identity(monkeypatc
     assert len(yt.searches) == 2
 
 
-def test_cached_match_on_a_source_turned_off_matches_again(monkeypatch):
-    yt, mc = Audio("yt", [GOOD]), Audio("mc", [MC_GOOD])
-    register(monkeypatch, yt, mc)
+def test_cached_match_is_not_played_while_youtube_is_off(monkeypatch):
+    yt = Audio("yt", [GOOD])
+    register(monkeypatch, yt)
     assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["source"] == "yt"
     yt.on = False
-    assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["source"] == "mc"
+    with pytest.raises(cm.SourceUnavailable):
+        cm.resolve_catalog(Catalog(), "x" * 22)
     assert len(yt.resolved) == 1
 
 
@@ -280,11 +290,12 @@ def test_automatic_or_shared_title_keys_are_not_manual_fixes(monkeypatch):
     assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["id"] == GOOD["id"]
 
 
-def test_manual_fix_on_a_disabled_source_falls_back_to_matching(monkeypatch):
-    yt, mc = Audio("yt", [GOOD], on=False), Audio("mc", [MC_GOOD])
+def test_manual_fix_to_a_retired_provider_falls_back_to_matching_and_stays_stored(monkeypatch):
+    yt, mc = Audio("yt", [GOOD]), Audio("mc", [MC_GOOD])
     register(monkeypatch, yt, mc)
-    matching.remember("sp:" + "x" * 22, {"id": "eeeeeeeeeee", "title": "x"}, manual=True)
-    assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["id"] == "mc:12345"
+    matching.remember("sp:" + "x" * 22, {"id": "mc:12345", "title": "x"}, manual=True)
+    assert cm.resolve_catalog(Catalog(), "x" * 22)["matched"]["id"] == GOOD["id"]
+    assert mc.resolved == [] and matching.cached("sp:" + "x" * 22)["id"] == "mc:12345"
 
 
 def test_blocked_artist_never_matches(monkeypatch):
@@ -384,7 +395,7 @@ def test_entry_of_the_manual_fix_itself_or_a_fix_on_a_source_turned_off_stays_us
     matching.remember("sp:" + "x" * 22, {"id": GOOD["id"], "title": "x"}, manual=True)  # the fix is this song
     assert cm.usable(sp, "x" * 22, entry) is True
     matching.remember("sp:" + "x" * 22, {"id": "mc:999", "title": "x"}, manual=True)
-    mc.on = False  # a fix on a source that is off is not used: the entry plays as before
+    # a fix that names a retired provider is not used: the entry plays as before
     assert cm.usable(sp, "x" * 22, entry) is True
     matching.remember("sp:" + "x" * 22, {"id": "not an id", "title": "x"}, manual=True)
     assert cm.usable(sp, "x" * 22, entry) is True
@@ -446,10 +457,10 @@ def test_malformed_or_foreign_match_identity_is_never_a_hook_target(monkeypatch,
 
 
 def test_entry_of_a_catalog_only_source_on_an_audio_key_is_never_a_hook_target(monkeypatch):
-    fake = Audio("mc", [MC_GOOD])
+    fake = Audio("yt", [GOOD])
     fake.catalog_only = True
-    register(monkeypatch, Audio("yt", [GOOD]), fake)
-    entry = {"url": "https://audio.example/x", "matched": {"id": "mc:12345", "source": "mc",
+    register(monkeypatch, fake)
+    entry = {"url": "https://audio.example/x", "matched": {"id": GOOD["id"], "source": "yt",
                                                            "origin": "sp:" + "x" * 22}}
     assert cm.usable(Catalog(), "x" * 22, entry) is False
     cm.failed(Catalog(), "x" * 22, entry, "denied")

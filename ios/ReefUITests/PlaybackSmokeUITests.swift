@@ -81,11 +81,11 @@ final class PlaybackSmokeUITests: XCTestCase {
 
         // Another source.
         app.buttons["search.source"].firstMatch.tap()
-        app.collectionViews.buttons["Monochrome"].firstMatch.tap()
-        let lossless = app.buttons["track.mc:42"].firstMatch
-        XCTAssertTrue(lossless.waitForExistence(timeout: 10))
-        lossless.tap()
-        assertMiniPlayer(app, title: "Fixture Lossless", status: "Playing", playPause: "Pause")
+        app.collectionViews.buttons["SoundCloud"].firstMatch.tap()
+        let soundCloud = app.buttons["track.sc:fixSC001"].firstMatch
+        XCTAssertTrue(soundCloud.waitForExistence(timeout: 10))
+        soundCloud.tap()
+        assertMiniPlayer(app, title: "Fixture SoundCloud Song", status: "Playing", playPause: "Pause")
 
         app.tabBars.buttons["Library"].tap()
         let keep = app.descendants(matching: .any)["keep.fixAAAAAAA2"].firstMatch
@@ -95,7 +95,7 @@ final class PlaybackSmokeUITests: XCTestCase {
         waitForExpectations(timeout: 15)
         app.buttons["library.kept"].tap()
         XCTAssertTrue(app.buttons["track.fixAAAAAAA2"].firstMatch.waitForExistence(timeout: 10))
-        assertMiniPlayer(app, title: "Fixture Lossless", status: "Playing", playPause: "Pause")
+        assertMiniPlayer(app, title: "Fixture SoundCloud Song", status: "Playing", playPause: "Pause")
     }
 
     @MainActor
@@ -203,29 +203,25 @@ final class PlaybackSmokeUITests: XCTestCase {
 
     @MainActor
     func testSettingsChecksTheFixtureServer() throws {
-        let app = launchWithFixtures()
-        app.buttons["settings.open"].firstMatch.tap()
-        let address = app.textFields["server.address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        XCTAssertEqual(address.value as? String, "http://100.78.71.110:5274")
-        let sources = app.descendants(matching: .any)["server.sources"]
-        XCTAssertTrue(sources.waitForExistence(timeout: 10), app.debugDescription)
-        // In words: the server's own "ok" and its source keys never show.
-        let text = sources.label + " " + String(describing: sources.value ?? "")
-        XCTAssertTrue(text.contains("YouTube, Monochrome, Library"), text)
-        XCTAssertFalse(text.contains("yt"), text)
-        let status = app.descendants(matching: .any)["server.status"].firstMatch
-        let health = status.label + " " + String(describing: status.value ?? "")
-        XCTAssertTrue(health.contains("Reef server"), health)
-        XCTAssertTrue(health.contains("Connected"), health)
-        // Signed in or not, and searched or not, are two answers.
-        let account = app.descendants(matching: .any)["connection.am.status"].firstMatch
-        for _ in 0..<6 where !account.exists { app.swipeUp() }
-        XCTAssertTrue(account.label.contains("Amazon Music account"), account.label)
-        XCTAssertTrue(account.label.contains("Setup needed"), account.label)
-        let source = app.descendants(matching: .any)["connection.am.source"].firstMatch
-        XCTAssertTrue(source.label.contains("Search source"), source.label)
-        XCTAssertTrue(source.label.contains("Off"), source.label)
+        // An older server also lists its library and the retired providers: Settings names the same four.
+        for arguments in [[], ["-ReefUITestAllSources"]] {
+            let app = launchWithFixtures(arguments)
+            app.buttons["settings.open"].firstMatch.tap()
+            let address = app.textFields["server.address"]
+            XCTAssertTrue(address.waitForExistence(timeout: 10))
+            XCTAssertEqual(address.value as? String, "http://100.78.71.110:5274")
+            let sources = app.descendants(matching: .any)["server.sources"]
+            XCTAssertTrue(sources.waitForExistence(timeout: 10), app.debugDescription)
+            // In words: the server's own "ok" and its source keys never show.
+            let text = sources.label + " " + String(describing: sources.value ?? "")
+            XCTAssertTrue(text.contains("YouTube, SoundCloud, Spotify, Apple Music"), text)
+            XCTAssertFalse(text.contains("yt"), text)
+            XCTAssertFalse(text.contains("Library") || text.contains("Monochrome") || text.contains("other source"), text)
+            let status = app.descendants(matching: .any)["server.status"].firstMatch
+            let health = status.label + " " + String(describing: status.value ?? "")
+            XCTAssertTrue(health.contains("Reef server"), health)
+            XCTAssertTrue(health.contains("Connected"), health)
+        }
     }
 
     // MARK: - Player: queue, modes, lyrics, placeholders, restoring
@@ -457,9 +453,9 @@ final class PlaybackSmokeUITests: XCTestCase {
     // MARK: - Helpers
 
     @MainActor
-    private func launchWithFixtures() -> XCUIApplication {
+    private func launchWithFixtures(_ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ReefUITestFixtures"]
+        app.launchArguments = ["-ReefUITestFixtures"] + arguments
         app.launch()
         return app
     }

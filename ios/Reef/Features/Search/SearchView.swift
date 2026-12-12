@@ -47,7 +47,7 @@ struct SearchView: View {
                     }
                     if let source = sources.first(where: { $0.key == request.source }), source.catalogOnly {
                         // A catalog source's songs aren't its own audio: say so where its songs are.
-                        Text("\(source.name) songs play as a matched recording from YouTube or Monochrome.")
+                        Text("\(source.name) songs play as a matched recording from YouTube.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("search.source.matched")

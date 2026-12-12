@@ -16,7 +16,7 @@ struct PlaybackHarness {
     static let tracks = [
         Track(id: "aaaaaaaaaa1", title: "One", artist: "A", duration: 100),
         Track(id: "nd:two", title: "Two", artist: "B", duration: 200),
-        Track(id: "mc:3", title: "Three", artist: "C", duration: nil),
+        Track(id: "sc:3", title: "Three", artist: "C", duration: nil),
     ]
 
     init(transport: any HTTPTransport = FakeTransport(), server: ServerAddress = Self.server,
@@ -126,9 +126,17 @@ extension PlaybackController {
 }
 
 enum TestPolicies {
-    static func policy(sources: Set<String> = ["yt", "mc", "nd"], preferLibrary: Bool = true,
+    /// A current server's: its providers, and its library as its settings say it.
+    static func policy(sources: Set<String> = ["yt", "sc", "sp", "ap"], library: Bool = true, preferLibrary: Bool = true,
                        personalize: Bool = false, ytMusic: Bool = true) -> StreamPolicy {
         StreamPolicy(enabledSources: sources,
-                     settings: PlaybackSettings(preferLibrary: preferLibrary, personalize: personalize, ytMusic: ytMusic))
+                     settings: PlaybackSettings(preferLibrary: preferLibrary, personalize: personalize, ytMusic: ytMusic,
+                                                library: .init(enabled: library)))
+    }
+
+    /// An older server's: every source it has, its library and the providers retired since among them.
+    static func olderServer(sources: Set<String> = TrackID.sourceKeys, preferLibrary: Bool = true) -> StreamPolicy {
+        StreamPolicy(enabledSources: sources,
+                     settings: PlaybackSettings(preferLibrary: preferLibrary, personalize: false, ytMusic: true))
     }
 }

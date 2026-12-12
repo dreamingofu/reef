@@ -17,6 +17,6 @@ Reef's `Source` interface needs. No upstream JavaScript is run or shipped.
   lines without queries or tokens.
 - Deliberately not ported: lyrics and anything else needing a Media User Token / Apple Music subscription,
   albums, artists, playlists, concerts, home feed, URL handling, storage. Previews are never used as audio.
-- Catalog only: no Apple audio. Playback is the same song matched on YouTube / Monochrome
+- Catalog only: no Apple audio. Playback is the same song matched on YouTube
   (`sources/catalog_matching.py`); the track keeps its `ap:<id>` id. Storefront is fixed to `us` until a setting
   exists.

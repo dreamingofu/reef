@@ -33,7 +33,7 @@ struct HealthStatusView: View {
             .accessibilityIdentifier("server.status")
             VStack(alignment: .leading, spacing: ReefTheme.Gap.xs) {
                 Text("Search sources")
-                Text(catalog.names(of: health.sources, on: settings.address))
+                Text(catalog.names(of: health.providers, on: settings.address))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

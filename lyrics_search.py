@@ -362,7 +362,7 @@ def _discovered(phrase_text, slot, deadline):
 def source_of(source_key):
     """The enabled source to search: `source_key`, or the default source (sources.default_key, as /api/search) when
     it is missing or empty. SearchError (400) for an unknown or disabled one."""
-    src = sources.get(source_key or sources.default_key())
+    src = sources.provider(source_key or sources.default_key())
     if src is None:
         raise SearchError("unknown_source", "unknown source", 400, False)
     if not src.enabled():

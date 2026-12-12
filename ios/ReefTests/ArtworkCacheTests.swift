@@ -175,6 +175,9 @@ struct ArtworkCacheTests {
         #expect(await first.image(for: Self.remote, pixels: 256) != nil)
         #expect(await first.image(for: Self.remote, pixels: 256) != nil)
         #expect(server.requests.count == 1)
+        // The cover shows before it is written: the app restarts once it is on disk.
+        let name = ArtworkDiskCache.entryName(namespace: Self.serverA.baseURL.absoluteString, url: Self.remote)
+        #expect(await Self.eventually { await firstDisk.data(named: name) != nil })
 
         server.offline = true
         let relaunchedDisk = try #require(ArtworkDiskCache(directory: folder.cache))
@@ -203,6 +206,7 @@ struct ArtworkCacheTests {
         let loader = ArtworkLoader(transport: server, server: Self.serverA, disk: disk)
         #expect(await loader.image(for: Self.remote, pixels: 256) != nil)
         #expect(server.requests.count == 1)
+        #expect(await Self.eventually { await disk.data(named: name) != nil })
         let repaired = try #require(await disk.data(named: name))
         #expect(await ArtworkDecoder.isImage(repaired))
         #expect(await disk.data(named: other) == Data("someone else's entry".utf8))
@@ -443,12 +447,13 @@ struct ArtworkCacheTests {
         try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))[.posixPermissions] as? Int
     }
 
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
+    private static func eventually(_ condition: () async -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(5)
-        while !condition(), ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(2))
         }
-        return condition()
+        return await condition()
     }
 }
 

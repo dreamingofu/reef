@@ -34,7 +34,7 @@ struct PlaybackSourceTests {
         let cases: [(String, StreamPolicy?)] = [
             ("unknown", nil),
             ("prefer_library off", TestPolicies.policy(preferLibrary: false)),
-            ("library disabled", TestPolicies.policy(sources: ["yt", "mc"])),
+            ("library disabled", TestPolicies.policy(library: false)),
         ]
         for (name, policy) in cases {
             let h = PlaybackHarness()
@@ -91,9 +91,8 @@ struct PlaybackSourceTests {
 
     @Test func aDisabledSourceIsNeverStreamed() {
         let h = PlaybackHarness()
-        h.controller.updatePolicy(TestPolicies.policy(sources: ["yt", "nd"]), for: PlaybackHarness.server)
-        let plainMonochrome = Track(id: "mc:8", title: "Off", artist: "M", duration: 100)
-        h.controller.play([plainMonochrome], startingAt: 0)
+        h.controller.updatePolicy(TestPolicies.policy(sources: ["yt"]), for: PlaybackHarness.server)
+        h.controller.play([Track(id: "sc:8", title: "Off", artist: "M", duration: 100)], startingAt: 0)
         #expect(h.engine.loads.isEmpty)
         guard case .failed(let message) = h.controller.status else {
             Issue.record("Expected a failure, got \(h.controller.status)")
@@ -106,28 +105,73 @@ struct PlaybackSourceTests {
         #expect(h.engine.loads.isEmpty)
     }
 
-    @Test func aJioSaavnTrackStreamsItsOwnIDOnlyWhileTheServerHasTheSource() {
-        let song = Track(id: "js:rjkrTnma", title: "Kesariya", artist: "Pritam", duration: 268)
-        let on = PlaybackHarness()
-        on.controller.updatePolicy(TestPolicies.policy(sources: ["yt", "mc", "nd", "js"]), for: PlaybackHarness.server)
-        on.controller.play([song], startingAt: 0)
-        #expect(path(on.engine.lastURL) == "/api/stream/js%3ArjkrTnma")
-        #expect(on.controller.currentTrack?.id == "js:rjkrTnma")
-
-        let off = PlaybackHarness()
-        off.controller.updatePolicy(TestPolicies.policy(), for: PlaybackHarness.server)  // yt, mc, nd: no js
-        off.controller.play([song], startingAt: 0)
-        #expect(off.engine.loads.isEmpty)
-        guard case .failed(let message) = off.controller.status else {
-            Issue.record("Expected a failure, got \(off.controller.status)")
-            return
+    @Test func eachProviderStreamsItsOwnIDWhileTheServerHasIt() {
+        for song in [Self.plain, Track(id: "sc:242136202", title: "t", artist: "a"),
+                     Track(id: "sp:4PTG3Z6ehGkBFwjybzWkR8", title: "t", artist: "a"),
+                     Track(id: "ap:1440857781", title: "t", artist: "a")] {
+            for policy in [TestPolicies.policy(), TestPolicies.olderServer()] {
+                #expect(policy.streamID(for: song, libraryCopyFailed: false) == song.id)
+            }
+            #expect(TestPolicies.policy(sources: []).streamID(for: song, libraryCopyFailed: false) == nil)
         }
-        #expect(message.contains("turned off"))
     }
 
-    @Test func aDisabledSourceWithALibraryCopyPlaysTheCopyAndHasNoFallback() async {
+    // MARK: Retired providers
+
+    @Test(arguments: ["mc", "js", "bg", "ml", "gn", "am", "dz", "qb", "td"])
+    func aRetiredProvidersSongOnlyEverPlaysASavedCopy(key: String) {
+        let saved = Track(id: "\(key):9", title: "t", artist: "a", kept: true, libraryID: "lib9")
+        let unscanned = Track(id: "\(key):9", title: "t", artist: "a", kept: true)
+        let restored = Track(id: "\(key):9", title: "t", artist: "a")  // a saved queue doesn't say
+        let unsaved = Track(id: "\(key):9", title: "t", artist: "a", kept: false)
+
+        // A current server: the library's copy whatever prefer_library says, else its own id (the saved file).
+        for policy in [TestPolicies.policy(), TestPolicies.policy(preferLibrary: false)] {
+            #expect(policy.streamID(for: saved, libraryCopyFailed: false) == "nd:lib9")
+            #expect(policy.streamID(for: saved, libraryCopyFailed: true) == "\(key):9")
+            #expect(policy.streamID(for: unscanned, libraryCopyFailed: false) == "\(key):9")
+            #expect(policy.streamID(for: restored, libraryCopyFailed: false) == "\(key):9")
+            #expect(policy.streamID(for: unsaved, libraryCopyFailed: false) == nil)
+        }
+        #expect(TestPolicies.policy(library: false).streamID(for: saved, libraryCopyFailed: false) == "\(key):9")
+
+        // An older server still lists the provider and would ask it: only the library copy may play there.
+        for policy in [TestPolicies.olderServer(), TestPolicies.olderServer(preferLibrary: false)] {
+            #expect(policy.streamID(for: saved, libraryCopyFailed: false) == "nd:lib9")
+            #expect(policy.streamID(for: saved, libraryCopyFailed: true) == nil)
+            #expect(policy.streamID(for: unscanned, libraryCopyFailed: false) == nil)
+            #expect(policy.streamID(for: unsaved, libraryCopyFailed: false) == nil)
+        }
+
+        // The same until the server has said what it is.
+        #expect(StreamPolicy.streamID(for: saved, policy: nil, libraryCopyFailed: false) == "nd:lib9")
+        #expect(StreamPolicy.streamID(for: saved, policy: nil, libraryCopyFailed: true) == nil)
+        #expect(StreamPolicy.streamID(for: restored, policy: nil, libraryCopyFailed: false) == nil)
+    }
+
+    @Test func theLibraryFollowsTheServersWordOrAnOlderServersList() {
+        let song = Track(id: "nd:lib1", title: "t", artist: "a")
+        #expect(TestPolicies.policy().streamID(for: song, libraryCopyFailed: false) == "nd:lib1")
+        #expect(TestPolicies.policy(library: false).streamID(for: song, libraryCopyFailed: false) == nil)
+        #expect(TestPolicies.olderServer().streamID(for: song, libraryCopyFailed: false) == "nd:lib1")
+        #expect(TestPolicies.olderServer(sources: ["yt"]).streamID(for: song, libraryCopyFailed: false) == nil)
+    }
+
+    @Test func aRetiredSongWithNothingSavedSaysSoAndLoadsNothing() {
         let h = PlaybackHarness()
-        h.controller.updatePolicy(TestPolicies.policy(sources: ["yt", "nd"]), for: PlaybackHarness.server)
+        h.controller.updatePolicy(TestPolicies.olderServer(), for: PlaybackHarness.server)
+        h.controller.play([Track(id: "js:rjkrTnma", title: "Kesariya", artist: "Pritam", duration: 268)], startingAt: 0)
+        #expect(h.engine.loads.isEmpty && !h.controller.wantsToPlay)
+        guard case .failed(let message) = h.controller.status else {
+            Issue.record("Expected a failure, got \(h.controller.status)")
+            return
+        }
+        #expect(message.contains("no longer plays songs from JioSaavn"))
+    }
+
+    @Test func aRetiredSongsFailedCopyIsNeverFollowedByItsProviderOnAnOlderServer() async {
+        let h = PlaybackHarness()
+        h.controller.updatePolicy(TestPolicies.olderServer(), for: PlaybackHarness.server)
         h.controller.play([Self.monochrome], startingAt: 0)
         #expect(path(h.engine.lastURL) == "/api/stream/nd%3Alib9")
         h.engine.emit(.ready(duration: 100))
@@ -141,6 +185,18 @@ struct PlaybackSourceTests {
         #expect(h.engine.loads.count == 1)
     }
 
+    @Test func aRetiredSongsFailedCopyFallsBackToTheSavedFileOnACurrentServer() async {
+        let h = PlaybackHarness()
+        h.controller.updatePolicy(TestPolicies.policy(), for: PlaybackHarness.server)
+        h.controller.play([Self.monochrome], startingAt: 0)
+        h.engine.emit(.ready(duration: 100))
+        h.engine.emit(.failed("copy gone"))
+        #expect(await waitUntil { h.sleeper.pendingCount == 1 })
+        h.sleeper.fireAll()
+        #expect(await waitUntil { h.engine.loads.count == 2 })
+        #expect(path(h.engine.lastURL) == "/api/stream/mc%3A9")
+    }
+
     // MARK: Policy loading
 
     @Test func thePolicyComesFromSourcesAndSettings() async {
@@ -151,17 +207,36 @@ struct PlaybackSourceTests {
         let load = Task { await loader.load(using: api, into: h.controller) { PlaybackHarness.server } }
         #expect(await gate.waitForRequests(2))
         #expect(gate.succeed(host: "reef.test", path: "/api/sources",
-                             body: #"[{"key":"yt","name":"YouTube","default":true},{"key":"nd","name":"Library"}]"#))
+                             body: #"[{"key":"yt","name":"YouTube","default":true},{"key":"sp","name":"Spotify"}]"#))
         #expect(gate.succeed(host: "reef.test", path: "/api/settings",
-                             body: #"{"values":{"prefer_library":true,"yt_personalize":true,"ytmusic":true,"x":1},"schema":[]}"#))
+                             body: #"{"values":{"prefer_library":true,"yt_personalize":true,"ytmusic":true,"x":1},"schema":[],"library":{"enabled":true}}"#))
         await load.value
-        #expect(h.controller.policy == StreamPolicy(enabledSources: ["yt", "nd"],
+        #expect(h.controller.policy == StreamPolicy(enabledSources: ["yt", "sp"],
                                                     settings: PlaybackSettings(preferLibrary: true, personalize: true,
-                                                                               ytMusic: true)))
+                                                                               ytMusic: true,
+                                                                               library: .init(enabled: true))))
+    }
+
+    @Test func anOlderServersAnswersStillTurnItsLibraryOn() async {
+        let gate = GatedTransport()
+        let h = PlaybackHarness(transport: gate)
+        let api = ReefAPI(server: PlaybackHarness.server, transport: gate)
+        let load = Task { await StreamPolicyLoader().load(using: api, into: h.controller) { PlaybackHarness.server } }
+        #expect(await gate.waitForRequests(2))
+        #expect(gate.succeed(host: "reef.test", path: "/api/sources",
+                             body: #"[{"key":"yt","name":"YouTube","default":true},{"key":"mc","name":"Monochrome"},{"key":"nd","name":"Library"}]"#))
+        #expect(gate.succeed(host: "reef.test", path: "/api/settings",
+                             body: #"{"values":{"prefer_library":true,"yt_personalize":false,"ytmusic":true},"schema":[]}"#))
+        await load.value
+        #expect(h.controller.policy?.settings.library == nil && h.controller.policy?.usesLibraryCopies == true)
+        h.controller.play([Self.kept], startingAt: 0)
+        #expect(path(h.engine.lastURL) == "/api/stream/nd%3Alib7")
     }
 
     @Test func malformedOrMissingSettingsLeaveThePolicyUnknown() async {
-        for settings in [#"{"values":{},"schema":[]}"#, #"{"values":{"prefer_library":"yes","yt_personalize":false,"ytmusic":true}}"#, "{}"] {
+        for settings in [#"{"values":{},"schema":[]}"#, #"{"values":{"prefer_library":"yes","yt_personalize":false,"ytmusic":true}}"#, "{}",
+                         #"{"values":{"prefer_library":true,"yt_personalize":false,"ytmusic":true},"library":{}}"#,
+                         #"{"values":{"prefer_library":true,"yt_personalize":false,"ytmusic":true},"library":true}"#] {
             let gate = GatedTransport()
             let h = PlaybackHarness(transport: gate)
             h.controller.updatePolicy(TestPolicies.policy(), for: PlaybackHarness.server)

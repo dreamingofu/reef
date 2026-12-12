@@ -340,7 +340,7 @@ def materialize(pid):
     changes = {}
     for t in p["tracks"]:
         if is_placeholder(t) and t.get("key"):
-            hit = matching.cached(t["key"])
+            hit = matching.current(t["key"])
             clean = store.clean_track(hit.get("track")) if hit else None
             if clean:
                 changes[t["id"]] = clean
@@ -368,7 +368,7 @@ def _run(pid, job, find, lookup, rate_limited, retry_after):
             t = todo[0]
             try:
                 if is_placeholder(t):
-                    hit = matching.cached(t["key"]) if t.get("key") else None
+                    hit = matching.current(t["key"]) if t.get("key") else None
                     found = (hit["track"], hit.get("score")) if hit and hit.get("track") else find(_query(t))
                     if found:
                         track, score = found

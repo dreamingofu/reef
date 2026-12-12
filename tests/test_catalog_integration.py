@@ -1,8 +1,7 @@
-"""The five catalog sources (Spotify, Apple Music, Bugs, Melon, Genie) wired into Reef: registration, the real
+"""The catalog sources (Spotify, Apple Music) wired into Reef: registration, the real
 streamer (resolve / proxy / cache / hooks) playing them through a match, and the API around their ids.
 
-Offline: the audio sources are fakes registered as "yt" / "mc" (each records the hooks it is handed); the catalog is
-the real SpotifyCatalog with its metadata lookup stubbed, so every catalog_matching / streamer path is the real one.
+Offline: YouTube is a fake that records the hooks it is handed; the catalog is the real SpotifyCatalog with its metadata lookup stubbed, so every catalog_matching / streamer path is the real one.
 """
 import threading
 
@@ -25,12 +24,12 @@ from sources.youtube import client_of
 NATIVE = "4PTG3Z6ehGkBFwjybzWkR8"
 ORIGIN = f"sp:{NATIVE}"
 A, B = "abcdefghijk", "lmnopqrstuv"
-CATALOGS = {"sp": "spotify_web", "ap": "apple_music", "bg": "bugs_music", "ml": "melon_music", "gn": "genie_music"}
+CATALOGS = {"sp": "spotify_web", "ap": "apple_music"}
 SONG = {"title": "Fixture Song", "artist": "Fixture Artist", "album": "Fixture Album", "duration": 200}
 
 
 class Audio(Source):
-    """A YouTube- or Monochrome-like audio source. `formats=False` gives URLs without format ids (Monochrome)."""
+    """A YouTube-like audio source. `formats=False` gives URLs without format ids (the library, a fallback host)."""
     can_keep = True
 
     def __init__(self, key, name, formats=True):
@@ -85,11 +84,12 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "FAKE_WALL", False)
     monkeypatch.setattr(streamer, "_sleep", lambda s: None)
     settings.update({"spotify_web": True})
-    yt, mc = Audio("yt", "YouTube"), Audio("mc", "Monochrome", formats=False)
+    yt, nd = Audio("yt", "YouTube"), Audio("nd", "Library", formats=False)
     yt.results = [song(A)]
     cat = SpotifyCatalog()
     cat.info = lambda native, hint=None: dict(SONG)
-    monkeypatch.setattr(sources, "SOURCES", {"yt": yt, "mc": mc, "sp": cat})
+    monkeypatch.setattr(sources, "SOURCES", {"yt": yt, "sp": cat})
+    monkeypatch.setattr(sources, "LIBRARY", nd)
     monkeypatch.setattr(app, "_link_track", lambda vid: song(vid))  # the manual fix's lookup: no YouTube Music
 
     def wipe():
@@ -98,7 +98,7 @@ def env(monkeypatch, tmp_path):
                 d.clear()
         cm.clear()
     wipe()
-    yield type("Env", (), {"yt": yt, "mc": mc, "cat": cat})
+    yield type("Env", (), {"yt": yt, "nd": nd, "cat": cat})
     wipe()
 
 
@@ -110,7 +110,7 @@ def pin(vid):
 
 # ---------- registration ----------
 
-def test_the_five_catalogs_register_off_by_default(monkeypatch, tmp_path):
+def test_the_catalogs_register_off_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
     by_key = {s.key: s for s in sources.ALL}
     for key, flag in CATALOGS.items():
@@ -123,7 +123,7 @@ def test_the_five_catalogs_register_off_by_default(monkeypatch, tmp_path):
         client = app.app.test_client()
         assert client.get(f"/api/stream/{key}:abc").status_code == 404
         assert client.get(f"/api/search?q=x&src={key}").status_code == 400
-    # Only implemented sources are choices; a choice that isn't on falls back to YouTube.
+    # Only providers are choices; a choice that isn't on falls back to YouTube.
     assert set(settings.SCHEMA["default_source"]["choices"]) == {s.key for s in sources.ALL}
     settings.update({"default_source": "sp"})
     assert sources.default_key() == "yt"
@@ -190,7 +190,6 @@ def test_turning_the_catalog_off_rejects_its_cached_stream(env):
 def test_turning_the_audio_source_off_rejects_the_cached_match(env):
     streamer.resolve(ORIGIN)
     env.yt.on = False
-    env.mc.on = False
     with pytest.raises(cm.SourceUnavailable):
         streamer.resolve(ORIGIN)
     assert env.yt.did("resolve") == [A]
@@ -316,60 +315,55 @@ def get(rng, path=f"/api/stream/{ORIGIN}"):
 
 @pytest.mark.parametrize("formats", [False, True])
 def test_a_new_match_mid_song_is_refused_not_spliced(env, monkeypatch, formats):
-    audio = env.yt if formats else env.mc
-    if not formats:  # a Monochrome match: its URLs have no format ids (_ident None)
-        env.yt.on = False
-        env.mc.results = [song("111", "mc")]
+    env.yt.formats = formats  # without: no format ids to tell the files apart by (_ident None)
     serve(monkeypatch)
     first = get("bytes=0-99")
     assert first.status_code == 206 and first.data == DATA[:100]
-    pin(B if formats else "mc:222")
+    pin(B)
     mid = get("bytes=100-199")
     assert mid.status_code == 502 and mid.get_json()["block"] == errors.EXPIRED
-    assert audio.did("resolve")[-1] == (B if formats else "222")
+    assert env.yt.did("resolve")[-1] == B
 
 
 def test_a_refreshed_url_of_another_match_mid_song_is_refused(env, monkeypatch):
-    env.yt.on = False
-    env.mc.results = [song("111", "mc")]
+    env.yt.formats = False
     serve(monkeypatch)
     assert get("bytes=0-99").status_code == 206
-    serve(monkeypatch, deny=("111",))  # the match's upload died; the re-match finds another recording
-    env.mc.results = [song("222", "mc")]
+    serve(monkeypatch, deny=(A,))  # the match's upload died; the re-match finds another recording
+    env.yt.results = [song(B)]
     cm.clear()
     mid = get("bytes=100-199")
     assert mid.status_code == 502 and mid.get_json()["block"] == errors.EXPIRED
-    assert ("failed", "111", "expired") in env.mc.calls
+    assert ("failed", A, "expired") in env.yt.calls
 
 
 def test_the_same_match_keeps_playing_mid_song(env, monkeypatch):
-    env.yt.on = False
-    env.mc.results = [song("111", "mc")]
+    env.yt.formats = False
     opened = serve(monkeypatch)
     assert get("bytes=0-99").status_code == 206
     streamer._invalidate(ORIGIN)  # a new URL for the same recording (an expiry)
     mid = get("bytes=100-199")
     assert mid.status_code == 206 and mid.data == DATA[100:200]
-    assert env.mc.did("resolve") == ["111", "111"] and len(opened) == 2
+    assert env.yt.did("resolve") == [A, A] and len(opened) == 2
 
 
 def test_same_file_rules_for_the_existing_sources_are_unchanged():
     yt = {"itag": "140", "lmt": "1", "clen": 6000}
     assert streamer._same_file(yt, dict(yt))
     assert not streamer._same_file(yt, {**yt, "lmt": "2"})
-    assert streamer._same_file({}, {})  # Monochrome / Navidrome: one file per track
-    a, b = {"matched": {"id": "mc:1"}}, {"matched": {"id": "mc:2"}}
-    assert not streamer._same_file(a, b) and streamer._same_file(a, {"matched": {"id": "mc:1"}})
+    assert streamer._same_file({}, {})  # Navidrome: one file per track
+    a, b = {"matched": {"id": A}}, {"matched": {"id": B}}
+    assert not streamer._same_file(a, b) and streamer._same_file(a, {"matched": {"id": A}})
     assert not streamer._same_file({**yt, "matched": {"id": A}}, {**yt, "matched": {"id": B}})
 
 
 def test_an_existing_source_mid_song_is_unchanged(env, monkeypatch):
     serve(monkeypatch)
-    path = "/api/stream/mc:111"
+    path = "/api/stream/nd:111"
     assert get("bytes=0-99", path).status_code == 206
-    streamer._invalidate("mc:111")
+    streamer._invalidate("nd:111")
     assert get("bytes=100-199", path).status_code == 206
-    assert env.mc.did("resolve") == ["111", "111"]
+    assert env.nd.did("resolve") == ["111", "111"]
 
 
 def test_the_stream_keeps_the_catalog_id_and_says_what_it_plays(env, monkeypatch):
@@ -438,12 +432,12 @@ def test_a_manual_fix_key_that_names_a_track_must_be_canonical(env, key, status)
 def test_health_reports_catalogs_as_metadata_only(env, monkeypatch):
     rows = {n: (k, fn) for n, k, fn in health.plan()}
     assert rows["Spotify catalog"][0] == "catalog" and rows["Spotify catalog"][1] is not None
-    for name in ("Apple Music catalog", "Bugs catalog", "Melon catalog", "Genie catalog"):
-        assert rows[name] == ("catalog", None)  # off: nothing to check
+    assert rows["Apple Music catalog"] == ("catalog", None)  # off: nothing to check
+    assert {n for n, (k, _) in rows.items() if k == "catalog"} == {"Spotify catalog", "Apple Music catalog"}
     monkeypatch.setattr(env.cat, "search", lambda q, limit: [{"id": ORIGIN}])
     status, detail = health.check_catalog(env.cat)
     assert status == "ONLINE" and "metadata only" in detail and "match" in detail
-    off = [r for r in health.run([("Bugs catalog", "catalog", None)])]
+    off = [r for r in health.run([("Apple Music catalog", "catalog", None)])]
     assert off[0]["status"] == "DISABLED" and "metadata only" in off[0]["detail"]
 
     def down(q, limit):
@@ -458,10 +452,11 @@ def test_health_reports_catalogs_as_metadata_only(env, monkeypatch):
     ("https://i.scdn.co/image/ab67616d00001e02ff9ca10b55ce82ae553c8228", True),
     ("https://is1-ssl.mzstatic.com/image/thumb/Music/v4/aa/bb/600x600bb.jpg", True),
     ("https://is5-ssl.mzstatic.com/image/thumb/x/300x300bb.jpg", True),
-    ("https://image.bugsm.co.kr/album/images/500/1/123.jpg", True),
-    ("https://cdnimg.melon.co.kr/cm2/album/images/1/2/500.jpg?304808", True),
-    ("https://image.genie.co.kr/Y/IMAGE/IMG_ALBUM/1/2/600x600.JPG", True),
-    ("https://c.saavncdn.com/123/Song-English-2020-500x500.jpg", True),
+    # The retired providers' artwork hosts are no longer fetched from.
+    ("https://image.bugsm.co.kr/album/images/500/1/123.jpg", False),
+    ("https://cdnimg.melon.co.kr/cm2/album/images/1/2/500.jpg?304808", False),
+    ("https://image.genie.co.kr/Y/IMAGE/IMG_ALBUM/1/2/600x600.JPG", False),
+    ("https://c.saavncdn.com/123/Song-English-2020-500x500.jpg", False),
     ("https://evil.i.scdn.co/image/x", False),             # no subdomains of an exact host
     ("https://i.scdn.co.evil.example/image/x", False),
     ("https://is9-ssl.mzstatic.com/image/x.jpg", False),

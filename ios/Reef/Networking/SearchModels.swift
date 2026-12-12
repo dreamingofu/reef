@@ -13,7 +13,7 @@ struct SourceInfo: Decodable, Hashable, Identifiable, Sendable {
     let canKeep: Bool
     /// The server's default source (Settings › Default source).
     let isDefault: Bool
-    /// A catalog source (`catalog_only`): song metadata only; its songs play as a matched YouTube / Monochrome
+    /// A catalog source (`catalog_only`): song metadata only; its songs play as a matched YouTube
     /// recording, never the service's own audio.
     let catalogOnly: Bool
     /// Whether the source plays only once its service is connected (Settings › Services); nil when the server
@@ -23,7 +23,7 @@ struct SourceInfo: Decodable, Hashable, Identifiable, Sendable {
     var id: String { key }
     var playback: Playback { catalogOnly ? .matched : .direct }
 
-    /// The catalog sources this app knows (`sources/*_catalog.py`), by key: how their songs are labeled even before,
+    /// The catalog sources this app knows (Spotify and Apple Music; Bugs, Melon and Genie are retired), by key: how their songs are labeled even before,
     /// or without, the server's list (a cold restore, another server, an older server that doesn't say).
     static let catalogNames: [String: String] = [
         "sp": "Spotify", "ap": "Apple Music", "bg": "Bugs", "ml": "Melon", "gn": "Genie",

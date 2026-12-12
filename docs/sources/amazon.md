@@ -1,5 +1,8 @@
 # Amazon Music (`sources/amazon.py`, `sources/gateway_audio.py`)
 
+> **Retired (2026-12-12).** Amazon Music is no longer a Reef source: nothing at runtime imports, lists or calls it. The code and
+> this page stay for the isolated tests only. Where this page says otherwise, it describes what shipped before.
+
 Key `am`, name Amazon Music. Song search, one song's tags and cover art from Amazon Music's public web endpoints
 (US catalog); the song's own full-length FLAC through the signed `api.zarz.moe/v2` gateway (signed-session scope
 `am`, `docs/sources/signed_session.md`), decrypted (CENC) and decoded on the server.

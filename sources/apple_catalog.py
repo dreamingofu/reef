@@ -1,6 +1,6 @@
 """Apple Music's public catalog (amp-api.music.apple.com, as music.apple.com's own web page asks it): song search,
 one song's tags (with the ISRC) and cover art. Catalog only: Apple's audio is never streamed; `resolve` plays the
-same song from YouTube or Monochrome (sources/catalog_matching.py), and the track keeps its "ap:<id>" id.
+same song from YouTube (sources/catalog_matching.py), and the track keeps its "ap:<id>" id.
 
 Ported to Python from the apple-music metadata extension 1.4.14 (https://github.com/zarzet/SpotiFLAC-Mobile,
 packaged for Mornye, Apache-2.0; see docs/sources/apple_catalog.md), only what Reef's Source interface needs:

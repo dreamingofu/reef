@@ -6,7 +6,7 @@ const { CORES, load, declared, slice } = require("./harness");
 
 const fake = (body, name = "queue-core") => `x\n  // ==== ${name}:start ====\n${body}\n  // ==== ${name}:end ====\ny\n`;
 
-test("static/app.js declares exactly the ten cores these tests load, each once", () => {
+test("static/app.js declares exactly the cores these tests load, each once", () => {
   assert.deepStrictEqual(declared().slice().sort(), Object.keys(CORES).sort());
 });
 

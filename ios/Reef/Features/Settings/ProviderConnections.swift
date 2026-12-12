@@ -1,9 +1,12 @@
 import Foundation
 import Observation
 
+/// Retired with those services (2026-12-12): the app no longer creates, shows or calls any of this; it stays for its
+/// isolated tests.
+///
 /// Settings › Services: the four provider services, TIDAL's Connect (its official sign-in, through the owner's own
 /// Reef server), Sign In Again, Cancel and Disconnect, and the setup the other three still need on the server. One
-/// per app (`AppDependencies`).
+/// per app.
 ///
 /// Every operation is bound to the server it started on and to `generation`, which grows on every server change
 /// (so A → B → A is a new generation even though the address is the same again). An answer is applied only while

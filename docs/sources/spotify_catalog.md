@@ -16,7 +16,7 @@ Reef's `Source` interface needs. No upstream JavaScript is run or shipped.
   incl. redirects, (connect, read) timeouts, body caps, bounded retries, bounded TTL caches, and log lines without
   queries or tokens.
 - Not ported: albums, artists, playlists, home feed, browse categories, Deezer enrichment, URL handling, storage.
-- Catalog only: no Spotify audio. Playback is the same song matched on YouTube / Monochrome
+- Catalog only: no Spotify audio. Playback is the same song matched on YouTube
   (`sources/catalog_matching.py`); the track keeps its `sp:<id>` id.
 - Fragility: Spotify rotates the TOTP secret and the persisted-query hashes. When they change, search / tags fail
   with an honest error (`SourceUnavailable` / HTTP error) instead of returning anything made up.

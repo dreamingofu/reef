@@ -2,7 +2,7 @@
 
 The registry file must be the owner's copy byte for byte; only implemented adapters register as sources; every
 declared key is a valid stored id prefix while any other two letters stay invalid; Reef's existing ids are
-unchanged; with the JioSaavn setting off (the default) /api/sources is what it was.
+unchanged. The providers Reef retired are in tests/test_retired_sources.py.
 """
 import hashlib
 import json
@@ -45,14 +45,12 @@ def test_every_registry_entry_is_planned_once_at_its_listed_version():
     for rid, plan in catalog.PLAN.items():
         assert plan["version"] == listed[rid]["version"], rid
         assert plan["audio"] in ("existing", "direct", "catalog", "session")
-        assert plan["status"] in ("existing", "implemented", "planned")
+        assert plan["status"] in ("existing", "implemented", "retired")
     keys = [p["key"] for p in catalog.PLAN.values()]
     assert len(keys) == len(set(keys)) and all(len(k) == 2 and k.isascii() and k.islower() for k in keys)
     assert catalog.PLAN["ytmusic-spotiflac"]["key"] == "yt"  # YouTube Music is the existing source
-    # Amazon / Deezer / Qobuz / Tidal need the operator's signed session: implemented, each off until switched on
-    # and then playing only once connected (tests/test_signed_integration.py).
     for rid in ("amazon", "deezer", "qobuz-web", "tidal-web"):
-        assert catalog.PLAN[rid]["audio"] == "session" and catalog.PLAN[rid]["status"] == "implemented"
+        assert catalog.PLAN[rid]["audio"] == "session" and catalog.PLAN[rid]["status"] == "retired"
 
 
 def test_the_stored_id_allowlist_is_exactly_the_declared_keys():
@@ -61,13 +59,12 @@ def test_the_stored_id_allowlist_is_exactly_the_declared_keys():
     assert len(store.KEYS) == len(set(store.KEYS)) == 14
 
 
-def test_only_implemented_adapters_are_sources():
+def test_every_declared_key_is_a_provider_the_library_or_retired():
     keys = [s.key for s in sources.ALL]
-    assert keys == ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"]
-    planned = {p["key"] for p in catalog.PLAN.values() if p["status"] == "planned"}
-    assert not planned & set(keys)
-    implemented = {p["key"] for p in catalog.PLAN.values() if p["status"] in ("implemented", "existing")}
-    assert implemented <= set(keys)
+    assert keys == ["yt", "sc", "sp", "ap"] == list(settings.PROVIDERS)
+    assert sorted([*keys, "nd", *store.RETIRED]) == sorted(store.KEYS)
+    assert {k for k, p in ((p["key"], p) for p in catalog.PLAN.values()) if p["status"] == "retired"} \
+        == set(store.RETIRED) - {"mc"}
 
 
 @pytest.mark.parametrize("raw, want", [
@@ -99,27 +96,6 @@ def test_every_declared_key_round_trips(key):
     assert t == {"id": tid, "title": "T", "channel": "C", "duration": 61, "source": key}
 
 
-def test_jiosaavn_is_off_by_default_and_sources_are_unchanged(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
-    assert config.JIOSAAVN is False and settings.get("jiosaavn") is False
-    assert not sources.jiosaavn.SOURCE.enabled()
-    assert "js" not in sources.SOURCES
-    body = app.app.test_client().get("/api/sources").get_json()
-    assert [s["key"] for s in body] == list(sources.SOURCES)
-    assert "js" not in [s["key"] for s in body]
-    assert settings.SCHEMA["default_source"]["choices"] == ["yt", "mc", "nd", "js", "sc", "sp", "ap", "bg", "ml", "gn", "am", "dz", "qb", "td"]
-    assert app.app.test_client().get("/api/stream/js:rjkrTnma").status_code == 404  # not a source while off
-    assert app.app.test_client().get("/api/search?q=x&src=js").status_code == 400
-
-
-def test_the_setting_turns_the_adapter_on(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
-    settings.update({"jiosaavn": True})
-    assert sources.jiosaavn.SOURCE.enabled()
-    assert sources.jiosaavn.SOURCE.describe() == {"key": "js", "name": "JioSaavn", "can_keep": True,
-                                                   "codec_label": "AAC"}
-
-
 def test_soundcloud_is_off_by_default_and_direct_when_on(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
     sc = sources.soundcloud.SOURCE
@@ -138,4 +114,3 @@ def test_soundcloud_is_off_by_default_and_direct_when_on(monkeypatch, tmp_path):
     monkeypatch.setitem(sources.SOURCES, "sc", sc)
     row = next(s for s in app.app.test_client().get("/api/sources").get_json() if s["key"] == "sc")
     assert row == {**sc.describe(), "default": False}
-    assert [s.key for s in sources.ALL][:5] == ["yt", "mc", "nd", "js", "sc"]  # existing chip order kept

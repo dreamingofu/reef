@@ -123,7 +123,7 @@ struct NowPlayingView: View {
             } else if playback.isStreamingLibraryCopy {
                 Label("From your library", systemImage: "externaldrive")
             } else if let source = catalog.matchedAudioSource(track, on: settings.address) {
-                // A catalog song plays a matched YouTube / Monochrome recording, never the service's own audio.
+                // A catalog song plays a matched YouTube recording, never the service's own audio.
                 Label("\(source) · Matched audio", systemImage: "link")
                     .accessibilityIdentifier("nowPlaying.matchedAudio")
             }
