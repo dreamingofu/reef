@@ -8,18 +8,23 @@ The very first request (no file yet) waits up to BUDGET for the build, else answ
 no network and `stale: true`.
 
 What's stored is filtered again on every request (hidden artists, "Not interested" tracks), and Liked songs,
-the Charts shelf (charts.py's cache, warmed by the refresher thread) and the mood tiles are read fresh (all cheap),
-so none of these waits for a rebuild.
+the charts shelf and the mood tiles (Spotify's, stored by spotify_home.py's worker) are read fresh (all cheap), so none
+of these waits for a rebuild.
+
+Everything Home plays is YouTube audio or the library's own (also a retired provider's saved song). A song of another
+provider (a Spotify or SoundCloud like) shows under the YouTube id it was linked to ahead of time (yt_links.py),
+`origin_id` naming the original, and not at all until then, so a tap never waits for a search. Likes, history and the stored shelves keep the original id. `links` gives
+the clients the same mapping for what they play from their own lists on Home.
 
 With personalisation on (personal.py), a build also stores YouTube Music's own home shelves for the kept visitor
 id ("Quick picks", "Mixed for you", …); they're served after Reef's shelves (ids `ytm:<slug>`), minus anything a
 shelf before them already shows. `GET /api/home?ytm=0` leaves them out.
 """
+import itertools
 import logging
+import re
 import threading
 import time
-
-import re
 
 import blocklist
 import charts
@@ -29,8 +34,10 @@ import likes
 import listens
 import personal
 import recommend
+import spotify_home
 import store
 import tiles
+import yt_links
 import ytmusic
 
 logger = logging.getLogger(__name__)
@@ -41,6 +48,7 @@ RATE_LIMIT_TTL = 60
 RETRY_AFTER_MAX = 6 * 3600
 LISTENS_TRIGGER = 5
 LONG_PLAY = 4 * 3600  # longest play new_listens looks back for
+FOREIGN_MAX, FOREIGN_PLAYS = 300, 200  # songs of other providers linked for Home, and the latest plays looked at
 BUDGET = 8.0          # seconds the first request waits for the first build
 BOOT_DELAY = 20       # after start-up: tiles and the first requests go first
 TICK = 60
@@ -53,8 +61,8 @@ SHELVES = {
     "liked": ("Liked songs", "tracks"),
     "top_artists": ("Your top artists", "artists"),
     # YouTube Music's own shelves (personalisation on) come here, in YouTube's order.
-    "charts": ("Charts", "tracks"),
-    "moods": ("Moods & genres", "moods"),
+    "charts": ("Spotify charts", "tracks"),
+    "moods": ("Spotify moods & genres", "moods"),
 }
 YTM_PREFIX = "ytm:"
 
@@ -231,6 +239,45 @@ def listened():
         tick()
 
 
+def foreign():
+    """Home's songs to link to YouTube (those that `_streams_elsewhere`), at most FOREIGN_MAX: the newest likes, the
+    stored shelves', the recent plays', then the older likes. spotify_home.py's worker links them."""
+    kept = history.nd_ids()
+    doc = load() or {}
+    liked = [e for e in likes.entries() if _streams_elsewhere(str(e.get("id")), kept)]
+    rows = [*liked[:recommend.LIKED],
+            *(t for s in doc.get("shelves") or [] if s.get("kind") == "tracks" for t in s.get("items") or []),
+            *reversed(listens.entries()[-FOREIGN_PLAYS:]), *liked[recommend.LIKED:]]
+    out = {}
+    for raw in rows:
+        if len(out) >= FOREIGN_MAX:
+            break
+        t = store.clean_track(raw)
+        if t and t["title"] and _streams_elsewhere(t["id"], kept):
+            out.setdefault(t["id"], t)
+    return list(out.values())
+
+
+def _streams_elsewhere(track_id, kept):
+    """Whether playing `track_id` would ask for something other than YouTube's audio or the library's. A saved song of
+    Spotify, Apple Music or SoundCloud counts: a client that doesn't play from the library would stream or look it up.
+    A saved song of a retired provider has only its saved copy."""
+    source = store.source_of(track_id)
+    return source not in ("yt", "nd") and not (source in store.RETIRED and track_id in kept)
+
+
+def _playable(tracks, kept, disliked):
+    """`tracks` as Home plays them: YouTube's and the library's as they are (and a retired provider's saved ones), a
+    linked one under its YouTube id, the rest left out."""
+    for t in tracks:
+        if not _streams_elsewhere(str(t.get("id")), kept):
+            yield t
+        elif t["id"] not in disliked:
+            linked = yt_links.play_as(t)
+            if linked:
+                yield linked
+
+
 def _filtered(s, blocked, disliked, shown):
     """A stored shelf's items minus hidden artists, "Not interested" tracks and (YouTube Music's shelves) what
     an earlier shelf already shows. Copies: the stored document is shared."""
@@ -255,14 +302,15 @@ def _filtered(s, blocked, disliked, shown):
 def _present(doc, source, stale, now, ytm=True):
     blocked = blocklist.matcher()
     disliked = recommend.disliked_ids(now)
-    stored = {s.get("id"): s for s in doc.get("shelves") or []}
-    stored["liked"] = {"id": "liked", "kind": "tracks",
-                       "items": [t for t in (store.clean_track(e) for e in likes.entries()[:recommend.LIKED]) if t]}
-    chart = charts.home_shelf() if ytmusic.enabled() else None
+    kept = history.nd_ids()
+    stored = {s.get("id"): {**s, "items": list(_playable(s.get("items") or [], kept, disliked))}
+              if s.get("kind") == "tracks" else s for s in doc.get("shelves") or []}
+    liked = _playable(filter(None, map(store.clean_track, likes.entries())), kept, disliked)
+    stored["liked"] = {"id": "liked", "kind": "tracks", "items": list(itertools.islice(liked, recommend.LIKED))}
+    chart = charts.home_shelf()
     if chart:
-        stored["charts"] = {"id": "charts", "kind": "tracks", "items": chart["items"],
-                            "extra": {"country": chart["country"], "name": chart["name"], "section": chart["section"],
-                                      "playlist_id": chart.get("playlist_id")}}
+        stored["charts"] = {"id": "charts", "kind": "tracks", "items": chart.pop("items"),
+                            "extra": {**chart, "source": "spotify"}}
     ytm_shelves = [s for s in doc.get("shelves") or [] if str(s.get("id", "")).startswith(YTM_PREFIX)]
     shelves, shown = [], set()
     for sid in SHELVES:
@@ -281,8 +329,12 @@ def _present(doc, source, stale, now, ytm=True):
                             **(s.get("extra") or {})})
     moods = tiles.load()
     if moods:
-        shelves.append({"id": "moods", "title": SHELVES["moods"][0], "kind": "moods", "items": moods})
-    body = {"generated_at": int(doc["generated_at"]), "stale": stale, "source": source, "shelves": shelves}
+        shelves.append({"id": "moods", "title": SHELVES["moods"][0], "kind": "moods", "source": "spotify",
+                        "items": moods})
+    others = foreign()
+    links = {t["id"]: hit[0] for t in others for hit in [yt_links.get(t["id"])] if hit}
+    body = {"generated_at": int(doc["generated_at"]), "stale": stale or spotify_home.warming(others), "source": source,
+            "shelves": shelves, "links": links}
     if doc.get("reason"):
         body["reason"] = doc["reason"]
     return body
@@ -317,7 +369,7 @@ def status():
             "reason": doc.get("reason"), "next_at": int(doc.get("next_at", 0)), "seeds": doc.get("seeds"),
             "errors": doc.get("errors"), "refreshing": refreshing(), "personal": bool(doc.get("personal")),
             "ytm_shelves": sum(str(s.get("id", "")).startswith(YTM_PREFIX) for s in doc.get("shelves") or []),
-            "ytm_error": doc.get("ytm_error"), "charts_cached": charts.fresh(charts.country())}
+            "ytm_error": doc.get("ytm_error"), "spotify": spotify_home.status()}
 
 
 def _loop():
@@ -327,7 +379,6 @@ def _loop():
             tick()
         except Exception as e:
             logger.warning(f"home: tick failed: {str(e)[:200]}")
-        charts.warm()  # the Charts shelf reads the cache only; never raises
         time.sleep(TICK)
 
 

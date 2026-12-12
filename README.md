@@ -37,6 +37,7 @@ To update later: re-run the same command (it does `git pull` and restarts).
 | `REEF_AUDIO_FORMAT` | `opus` | Any ffmpeg audio codec yt-dlp accepts (`opus`, `mp3`, `flac`, `m4a`) |
 | `REEF_DEFAULT_SOURCE` | `yt` | Search source when the client sends no `src`: `yt`, `sc`, `sp` or `ap`; anything else means `yt` (see [Sources](#sources)) |
 | `REEF_SOUNDCLOUD` / `REEF_SPOTIFY_WEB` / `REEF_APPLE_MUSIC` | `0` | `1` turns that provider on (also in Settings; takes a restart) |
+| `REEF_SPOTIFY_HOME` | on | Home's charts, moods and genres from Spotify's public playlists (also in Settings). Unset, `REEF_SPOTIFY_WEB=0` turns them off: add `REEF_SPOTIFY_HOME=1` to a `reef.env` copied from an older example |
 | `REEF_PIPED_INSTANCES` | empty | Piped API instance(s), comma-separated: fallback for YouTube search/stream when yt-dlp fails (see [Sources](#sources)) |
 | `REEF_INVIDIOUS_INSTANCES` | empty | Invidious API instance(s), comma-separated: same fallback role, tried after Piped; streams are proxied by the instance (`local=true`) |
 | `REEF_HISTORY_FILE` | `~/reef/history.json` | Where kept tracks are recorded |
@@ -80,9 +81,11 @@ Sources live in `sources/` (one module each, registered in `sources/__init__.py`
 - **Artwork** — `/api/art/<id>` serves a kept track's Navidrome cover once Navidrome has scanned it
   (looked up by title + file name, then remembered in `history.json`), and otherwise redirects to
   YouTube's thumbnail.
-- **Tiles** — the home "moods & genres" tiles are defined in `tiles.py`. A background thread searches
-  each tile's query 5 s after start and then daily, caching a few result ids in `tiles.json` so the
-  tiles show real artwork without searching on every page load.
+- **Charts, moods & genres** — Spotify's Top 50 and editorial playlists, read from their public embed pages (no
+  account) and played as YouTube audio. `spotify_home.py`'s background thread reads them and links every song to its
+  YouTube Music song ahead of time, one request at a time; Home and its pages only read what is stored
+  (`spotify_home.json`, `yt_links.json`). A song without a sure match is left out. Which playlists make up a mood or
+  genre is the list `CATEGORIES` there.
 
 ## API
 
@@ -96,7 +99,7 @@ Sources live in `sources/` (one module each, registered in `sources/__init__.py`
 | `POST /api/download` `{id,title,channel?}` | enqueue (400 for anything but YouTube) |
 | `GET /api/jobs` · `DELETE /api/jobs/<id>` | job list / dismiss |
 | `GET /api/art/<id>?size=` | track artwork (64-1000 px): Navidrome cover if kept and scanned, else the source's art (302 to its image host, Navidrome cover bytes); 404 when there is none |
-| `GET /api/tiles` | home tiles `[{label,color,query,ids}]`; `ids` is empty until the first refresh |
+| `GET /api/tiles` | home tiles `[{label,color,query,ids,params,art}]`; `params` opens `/api/mood`; `[]` until Spotify's playlists were read |
 | `GET /api/health` | Reef + Navidrome status, `yt_client`, `yt_backend` (which of yt-dlp / piped / invidious last answered search and resolve), `yt_fallbacks`, last `stream_timing`, enabled `sources` |
 
 ## Android gotchas

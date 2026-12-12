@@ -1,4 +1,4 @@
-"""Moods & genres, album / artist / playlist pages, home tiles, and album keeps with tag hints.
+"""YouTube Music moods (ytmusic.py), album / artist / playlist pages, and album keeps with tag hints.
 Offline: the YTMusic client is a fake and nothing is downloaded."""
 import json
 import queue
@@ -14,7 +14,6 @@ import config
 import downloader
 import history
 import streamer
-import tiles
 import ytmusic
 from tagging import with_hints
 
@@ -289,36 +288,6 @@ def test_playlist_page_curated_and_mix(fake):
 
 # ---------- routes ----------
 
-def test_api_moods_sections(client, fake):
-    body = client.get("/api/moods").get_json()
-    assert [s["title"] for s in body["sections"]] == ["Moods & moments", "Genres"]
-    assert body["sections"][1]["items"][1] == {"title": "Pop", "params": POP, "color": ytmusic._color("Pop"),
-                                               "art": None}
-    assert "stale" not in body
-
-
-def test_api_moods_stale_fallback_and_502(client, fake):
-    fake.fail = RuntimeError("down")
-    r = client.get("/api/moods")
-    assert r.status_code == 502 and "down" in r.get_json()["error"]
-    fake.fail = None
-    ytmusic.moods()
-    ytmusic._browse["moods"]["at"] = 0
-    fake.fail = RuntimeError("down")
-    body = client.get("/api/moods").get_json()
-    assert body["stale"] is True and len(body["sections"]) == 2
-
-
-def test_api_mood(client, fake):
-    ytmusic.moods()
-    body = client.get("/api/mood", query_string={"params": CHILL}).get_json()
-    assert body["title"] == "Chill" and body["playlists"][0]["id"].startswith("RDCLAK")
-    assert client.get("/api/mood", query_string={"params": "<script>"}).status_code == 400
-    assert client.get("/api/mood").status_code == 400
-    fake.fail = RuntimeError("down")
-    assert client.get("/api/mood", query_string={"params": POP}).status_code == 502
-
-
 @pytest.mark.parametrize("path", ["/api/album/MPRE", "/api/album/PLabcdefghijkl12", "/api/album/OLAK5uy_",
                                   "/api/artist/UCshort", "/api/artist/" + DAFT + "x", "/api/artist/XY" + DAFT[2:],
                                   "/api/playlist/short", "/api/playlist/PL<b>abcdefghij"])
@@ -376,35 +345,6 @@ def test_api_playlist_filters_blocked(client, fake):
 def test_link_album_still_works(client, fake):
     body = client.get("/api/link", query_string={"url": f"https://music.youtube.com/browse/{ALBUM}"}).get_json()
     assert body["kind"] == "playlist" and body["title"] == "Discovery" and len(body["tracks"]) == 3
-
-
-# ---------- home tiles ----------
-
-def test_tiles_from_moods_with_preference(fake, monkeypatch):
-    assert tiles.load()[0]["query"] == "top hits this week"  # moods never fetched: search tiles
-    ytmusic.moods()
-    ytmusic.mood_playlists(CHILL)
-    t = tiles.load()
-    assert [x["label"] for x in t] == ["Pop", "Chill", "Diwali", "African"]
-    assert t[1] == {"label": "Chill", "color": ytmusic._color("Chill"), "query": "Chill", "ids": [],
-                    "params": CHILL, "art": f"{SQ}-{CHILL}=w544-h544-l90-rj"}
-    assert app.app.test_client().get("/api/tiles").get_json() == t
-    assert b'"params": "ggMPOchill0000"' in app.app.test_client().get("/").data.replace(b'":"', b'": "')
-    monkeypatch.setattr(config, "YTMUSIC", False)
-    fallback = tiles.load()
-    assert len(fallback) == len(tiles.TILES) and fallback[0]["params"] is None and fallback[0]["art"] is None
-
-
-def test_tiles_refresh_uses_moods_then_falls_back(fake, monkeypatch):
-    searched = []
-    monkeypatch.setattr(tiles, "_refresh_searches", lambda: searched.append(1))
-    monkeypatch.setattr(ytmusic, "refresh_mood_art", lambda first=(), pause=0.5: len(first))
-    tiles.refresh()
-    assert searched == [] and "moods" in names(fake)
-    ytmusic._browse["moods"]["at"] = 0
-    fake.fail = RuntimeError("down")
-    tiles.refresh()
-    assert searched == [1]
 
 
 # ---------- album keep: tag hints ----------

@@ -8,7 +8,7 @@
   // Old tabs folded into Library (UI remake step 1): their hashes still work and land there.
   const OLD_VIEWS = { kept: "library", downloads: "library" };
   const ACTIVE = ["queued", "downloading", "converting"];
-  const FROM = { results: "From search", history: "Kept", recent: "Recently played", quick: "Quick picks", on_repeat: "On repeat",
+  const FROM = { results: "From search", history: "Kept", hkept: "Kept", recent: "Recently played", quick: "Quick picks", on_repeat: "On repeat",
     jump_back: "Jump back in", liked: "Liked songs" };
   const HOME_TTL = 5 * 60 * 1000; // re-ask /api/home when Home is shown and the copy is older than this
   const AUTO_LIMIT = 20; // autoplay tracks appended per radio fetch
@@ -65,7 +65,8 @@
   const lists = {
     results: () => state.results,
     history: () => state.history,
-    recent: () => store.get("plays", []),
+    recent: () => homeRecent(),
+    hkept: () => homeKept(),
     page: () => pageShown(), // the open album / playlist / artist page (as sorted / filtered there)
     quick: () => homeItems("quick"),
     on_repeat: () => homeItems("on_repeat"),
@@ -1126,7 +1127,7 @@
     const FILTER_MIN = 12; // a page with more songs than this gets the filter field (§10.2 "long playlists")
     const THUMB_HOSTS = ["i.ytimg.com"];
     // The other sources' exact artwork hosts (app.THUMB_ART_HOSTS): taken as they are, query included.
-    const THUMB_ART_HOSTS = ["i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com", "is3-ssl.mzstatic.com",
+    const THUMB_ART_HOSTS = ["i.scdn.co", "charts-images.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com", "is3-ssl.mzstatic.com",
       "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com"];
     const THUMB_SUFFIXES = [".googleusercontent.com", ".ggpht.com"];
     const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -1178,8 +1179,10 @@
 
     // Home (§9): mood chips from the moods shelf, Quick picks first, then the other shelves in the server's order
     // (Reef's own, YouTube Music's, Charts). "jump_back" falls back to this device's recent plays when the server has none.
+    // Charts and moods are Spotify's: a copy stored before they were (or a tile that is only a search) isn't shown.
     function homePlan(shelves, { recent = 0 } = {}) {
-      const list = (Array.isArray(shelves) ? shelves : []).filter((s) => s && s.id && Array.isArray(s.items) && s.items.length);
+      const list = (Array.isArray(shelves) ? shelves : [])
+        .filter((s) => s && s.id && Array.isArray(s.items) && s.items.length && (!["charts", "moods"].includes(s.id) || s.source === "spotify"));
       const moods = list.find((s) => s.kind === "moods") || null;
       const quick = list.find((s) => s.id === "quick") || null;
       const rest = list.filter((s) => s !== moods && s !== quick);
@@ -1189,7 +1192,27 @@
         const at = Math.max(order.findIndex((s) => s.id === "mixed"), order.findIndex((s) => s.id === "on_repeat")) + 1;
         order.splice(at, 0, { id: "jump_back", kind: "recent", local: true });
       }
-      return { moods: moods ? moods.items : [], quick: quick ? quick.id : null, order };
+      return { moods: moods ? moods.items.filter((t) => t && t.params) : [], quick: quick ? quick.id : null, order };
+    }
+
+    // What Home plays of a list this device keeps (recent plays, kept songs), by home.py's rule: YouTube's songs and the
+    // library's as they are, a retired provider's only when saved (`kept(id)`), any other under the YouTube id the
+    // server linked it to (`links`), else not at all: a tap never waits for a search. Copies; what is stored keeps its id.
+    function homeTracks(list, links, kept = () => false) {
+      const out = [], seen = new Set();
+      for (const t of list || []) {
+        if (!t || !t.id) continue;
+        const key = /^([a-z]{2}):/.exec(t.id)?.[1] || "yt";
+        let x = t;
+        if (!["yt", "nd"].includes(key) && (["sc", "sp", "ap"].includes(key) || !kept(t.id))) {
+          const id = links?.[t.id];
+          if (!id) continue;
+          const { album_id, nd_id, codec, ...rest } = t;
+          x = { ...rest, id, source: "yt", origin_id: t.id };
+        }
+        if (!seen.has(x.id)) { seen.add(x.id); out.push(x); }
+      }
+      return out;
     }
 
     // The cookie shape (§1.3): an SVG path in a 100 x 100 box, `lobes` gentle bumps of `amp` (share of the radius).
@@ -1299,7 +1322,7 @@
     }
 
     return { GROUPS, LABEL, PREVIEW, SORTS, SORT_LABEL, FILTER_MIN, topId, searchGroups, chips, fold, artistOf, viewTracks,
-      sortOf, homePlan, cookiePath, cookieMask, thumbSrc, resized, headerProgress, parallax, collectionLines, dropRecent,
+      sortOf, homePlan, homeTracks, cookiePath, cookieMask, thumbSrc, resized, headerProgress, parallax, collectionLines, dropRecent,
       putBack, keepProgress, artistLine, keptPool, kindAction, clearedSearch, blockKey, sameArtist, blockAdd, blockRemove,
       playableCopy, genCurrent };
   })();
@@ -1433,21 +1456,12 @@
       </a>`).join("")}</div>`;
   }
 
-  // A YouTube Music mood / genre ({label, color, params, art}) opens its page; the art is the cover of its
+  // A mood / genre ({label, color, params, art}; Spotify playlists) opens its page; the art is the cover of its
   // first playlist, over the color gradient (which shows on its own when there's no art or it fails).
   const moodTile = (t) => `<a class="tile${t.art ? " has-art" : ""}" style="--c:${esc(t.color)}" href="#mood/${encodeURIComponent(t.params)}">${t.art
     ? `<img src="${esc(t.art)}" alt="" loading="lazy" data-drop>` : ""}<span>${esc(t.label)}</span>${t.art ? "" : icon("note")}</a>`;
-  const moodsOn = () => state.tiles.some((t) => t.params);
-
-  function tiles(list = state.tiles) {
-    return `<div class="tiles">${list.map((t) => {
-      if (t.params) return moodTile(t);
-      const id = (t.ids || [])[0];
-      return id
-        ? `<button class="tile has-art" style="--c:${esc(t.color)}" data-search="${esc(t.query)}"><img src="${artUrl(id, artSize(id, "tile"))}" alt="" loading="lazy"><span>${esc(t.label)}</span></button>`
-        : `<button class="tile" style="--c:${esc(t.color)}" data-search="${esc(t.query)}"><span>${esc(t.label)}</span>${icon("note")}</button>`;
-    }).join("")}</div>`;
-  }
+  // Only tiles with a page: without Spotify's playlists there are none, never searches standing in for them.
+  const tiles = (list = state.tiles) => `<div class="tiles">${list.filter((t) => t.params).map(moodTile).join("")}</div>`;
 
   // A track row. The title button's ::after covers the whole row (tap = play); the artist links, + and ⋯ sit
   // above it. `num` shows the track number instead of the art (album pages).
@@ -1514,6 +1528,9 @@
   // ---------- Home shelves (/api/home) ----------
   const homeShelf = (id) => (state.home?.shelves || []).find((s) => s.id === id && Array.isArray(s.items) && s.items.length);
   const homeItems = (id) => homeShelf(id)?.items || [];
+  // This device's own lists as Home shows and plays them (one list for both, so a card's index is the queue's).
+  const homeRecent = () => DC.homeTracks(store.get("plays", []), state.home?.links, (id) => keptIds.has(id));
+  const homeKept = () => DC.homeTracks(state.history, state.home?.links, () => true);
   const skeletonCards = () => skCards(4);
 
   // Quick picks: columns of 4 rows, scrolled sideways one column at a time; the next column peeks in.
@@ -1550,15 +1567,12 @@
 
   // ---------- views ----------
   // ---------- Home (§9: header, mood chips, Quick picks, shelves) ----------
-  // Mood chips (§9.2): tonal chips scrolling sideways under the greeting; each opens its mood page (or, for the
-  // built-in tiles, a search). "All" opens every mood and genre.
+  // Mood chips (§9.2): tonal chips scrolling sideways under the greeting; each opens its mood page. "All" opens every
+  // mood and genre.
   function moodChips(items) {
-    const list = (items || []).filter((t) => t && t.label);
+    const list = (items || []).filter((t) => t && t.label && t.params);
     if (!list.length) return "";
-    return `<div class="chips mood-chips" data-shelf="moods">${list.map((t) => (t.params
-      ? `<a class="chip mood" style="--c:${esc(t.color || "#888")}" href="#mood/${encodeURIComponent(t.params)}">${esc(t.label)}</a>`
-      : `<button class="chip mood" style="--c:${esc(t.color || "#888")}" data-search="${esc(t.query || t.label)}">${esc(t.label)}</button>`)).join("")}${moodsOn()
-      ? `<a class="chip mood all" href="#moods">${icon("trend")}All</a>` : ""}</div>`;
+    return `<div class="chips mood-chips" data-shelf="moods" role="group" aria-label="Spotify moods and genres">${list.map((t) => `<a class="chip mood" style="--c:${esc(t.color || "#888")}" href="#mood/${encodeURIComponent(t.params)}">${esc(t.label)}</a>`).join("")}<a class="chip mood all" href="#moods">${icon("trend")}All</a></div>`;
   }
   // A shelf of YouTube Music cards (§9.7): songs play (the songs among the cards are the queue), albums / playlists /
   // artists open their page; a type pill top-right on albums and playlists, artists round (cookie).
@@ -1606,7 +1620,7 @@
   }
 
   function renderHome() {
-    const plays = store.get("plays", []);
+    const plays = homeRecent(), kept = homeKept();
     const view = $("#view-home");
     // Re-rendering (a dislike, a refresh) keeps each shelf's sideways scroll.
     const scrolled = new Map($$("[data-shelf]", view).map((el) => [el.dataset.shelf, el.scrollLeft]));
@@ -1624,12 +1638,8 @@
         action: `<button class="pill-out shelf-act" data-play-all="quick">${icon("play", "fill")}Play all</button>` });
     }
     for (const it of plan.order) html += homeShelfHtml(it, plays);
-    if (state.history.length) {
-      html += shelf({ title: "Recently kept", ic: "disc", sub: "Saved to Navidrome by Reef", more: "#library", body: squares(state.history.slice(0, 15), "history") });
-    }
-    if (!plan.moods.length && !moodsOn() && state.tiles.length) {
-      // the built-in tiles (YouTube Music browse is off): searches, as before
-      html += shelf({ title: "Browse moods & genres", ic: "trend", sub: "Tap one to search YouTube", body: tiles() });
+    if (kept.length) {
+      html += shelf({ title: "Recently kept", ic: "disc", sub: "Saved to Navidrome by Reef", more: "#library", body: squares(kept.slice(0, 15), "hkept") });
     }
     paint(view, html);
     for (const [k, x] of scrolled) { const el = $(`[data-shelf="${k}"]`, view); if (el) el.scrollLeft = x; }
@@ -1785,8 +1795,8 @@
           <button class="icon-btn sm" data-recent-del="${esc(q)}" aria-label="Remove “${esc(q)}” from recent searches">${icon("x")}</button></li>`).join("")}</ul>`;
     }
     const ch = chartCards();
-    if (ch) html += `<div class="head-row s-head"><h2 class="s-label">Charts</h2></div>${ch}`;
-    html += `<div class="head-row s-head"><h2 class="s-label">Browse moods &amp; genres</h2>${moodsOn() ? `<a class="link-btn" href="#moods">See all</a>` : ""}</div>${tiles()}`;
+    if (ch) html += `<div class="head-row s-head"><h2 class="s-label">Spotify charts</h2></div>${ch}`;
+    if (moodsOn()) html += `<div class="head-row s-head"><h2 class="s-label">Spotify moods &amp; genres</h2><a class="link-btn" href="#moods">See all</a></div>${tiles()}`;
     return html;
   }
 
@@ -1810,7 +1820,7 @@
     try {
       const d = await api("/api/charts");
       if (d && Array.isArray(d.sections)) state.charts = d;
-    } catch { /* YouTube Music off or down */ }
+    } catch { /* Spotify charts off, or Reef unreachable */ }
     if (state.charts && state.view === "search" && !state.query && !suggesting()) renderSearch();
   }
 
@@ -2072,7 +2082,7 @@
   }
   // The page's name: the header title, and "Playing from" in the player.
   function pageTitle(kind = detail.kind, d = pageData(), id = detail.id) {
-    if (kind === "moods") return "Moods & genres";
+    if (kind === "moods") return "Spotify moods & genres";
     if (kind === "mood") return d?.title || moodName(id) || "Mood";
     if (!d) return "";
     if (kind === "artist") return d.name || "Artist";
@@ -2231,6 +2241,9 @@
   }
   const ytmUrl = (kind, id) => (kind === "album" ? `https://music.youtube.com/browse/${encodeURIComponent(id)}`
     : kind === "artist" ? `https://music.youtube.com/channel/${encodeURIComponent(id)}` : `https://music.youtube.com/playlist?list=${encodeURIComponent(id)}`);
+  // Where a page came from: a Spotify playlist's own page, else YouTube Music's.
+  const onSpotify = (d) => d?.source === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || "");
+  const pageUrl = (kind, d) => (onSpotify(d) ? d.url : ytmUrl(kind, kind === "artist" ? d.id : d.id || detail.id));
 
   // The rows of a collection page (numbered on albums; placeholders of an import dimmed).
   function collRows(kind, d) {
@@ -2378,9 +2391,9 @@
 
   function moodsPage(d) {
     const secs = (d.sections || []).filter((x) => x.items?.length);
-    return `<h1 class="page-title" data-anchor>Moods & genres</h1>${secs.length
+    return `<h1 class="page-title" data-anchor>${esc(pageTitle("moods"))}</h1>${secs.length
       ? secs.map((x) => `<h2 class="section-title">${esc(x.title)}</h2>${tiles(x.items.map((m) => ({ label: m.title, color: m.color, params: m.params, art: m.art })))}`).join("")
-      : emptyState("note", "Nothing to browse", "YouTube Music didn't send any moods or genres.")}`;
+      : emptyState("note", "Nothing to browse", "Spotify's playlists aren't here yet. Try again in a minute.")}`;
   }
 
   function moodPage(d) {
@@ -2390,7 +2403,7 @@
       <a class="pcard" href="#playlist/${encodeURIComponent(p.id)}">
         <span class="pcard-art">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" data-drop>` : icon("note")}</span>
         <span class="pcard-t">${esc(p.title)}</span>${p.subtitle ? `<span class="pcard-s">${esc(p.subtitle)}</span>` : ""}
-      </a>`).join("")}</div>` : emptyState("note", "No playlists", "YouTube Music has nothing here right now.")}`;
+      </a>`).join("")}</div>` : emptyState("note", "No playlists", "Spotify's playlists aren't here yet. Try again in a minute.")}`;
   }
 
   // A Reef playlist (#local/<id>). An import's rows that aren't matched to a song yet are placeholders: they play
@@ -2779,6 +2792,7 @@
     if (state.view === "library") renderLibNavidrome();
   }
 
+  const HOME_RETRIES = 5; // 8, 16, … 40 s apart: two minutes
   let homeAt = 0, homeTries = 0, homeTimer;
   async function loadHome({ again = false } = {}) {
     clearTimeout(homeTimer);
@@ -2802,13 +2816,15 @@
       else if (s.kind === "cards") noteKept(s.items.filter((c) => c && c.type === "track").map((c) => c.track));
     }
     const moods = body.shelves.find((s) => s.kind === "moods");
-    if (moods?.items?.length) state.tiles = moods.items;
-    const same = JSON.stringify(body.shelves) === JSON.stringify(state.home?.shelves);
+    state.tiles = moods?.items || []; // none while Spotify's aren't there: never older or other tiles
+    const shown = (h) => JSON.stringify([h?.shelves, h?.links]);
+    const same = shown(body) === shown(state.home);
     state.home = body;
     store.set("home", body);
     if (!same && state.view === "home") renderHome();
-    // The server is building (first start, or the copy was due): look again once the build had time to land.
-    if (body.stale && homeTries < 3) homeTimer = setTimeout(() => { homeTries++; loadHome({ again: true }); }, 8000 * (homeTries + 1));
+    // The server is building (first start, or the copy was due), or still linking the first Spotify songs: look again
+    // once that had time to land.
+    if (body.stale && homeTries < HOME_RETRIES) homeTimer = setTimeout(() => { homeTries++; loadHome({ again: true }); }, 8000 * (homeTries + 1));
   }
   const homeDue = () => Date.now() - homeAt > HOME_TTL;
 
@@ -3091,7 +3107,7 @@
   // The page a list lives on, for "Playing from …" in Now Playing and Up next (a tap goes back there).
   const HOME_LISTS = ["quick", "on_repeat", "jump_back", "liked", "recent"];
   const fromRoute = (listName) => (listName === "page" || listName === "av" ? (state.view === "detail" ? location.hash : "")
-    : ["results", "top", "sv", "sk"].includes(listName) ? "#search" : listName === "history" ? "#library"
+    : ["results", "top", "sv", "sk"].includes(listName) ? "#search" : ["history", "hkept"].includes(listName) ? "#library"
     : HOME_LISTS.includes(listName) || /^hc?:/.test(listName) ? "#home" : "");
 
   function rememberPlay(t) {
@@ -6656,7 +6672,7 @@
   async function sharePage() {
     const d = pageData();
     if (!d || detail.kind === "local") return;
-    const url = ytmUrl(detail.kind, detail.kind === "artist" ? d.id : d.id || detail.id), title = pageTitle();
+    const url = pageUrl(detail.kind, d), title = pageTitle();
     try {
       if (navigator.share) { await navigator.share({ title, url }); return; }
     } catch (e) {
@@ -6682,7 +6698,7 @@
     const more = kind === "local"
       ? [prow("m3u", "Download .m3u", "For other players", "download")]
       : [prow("save", "Save to your playlists", "A Reef playlist with these songs", "library"), prow("copy", "Copy link", "", "link"),
-        prow("open", "Open on YouTube Music", "", "external")];
+        prow("open", onSpotify(d) ? "Open on Spotify" : "Open on YouTube Music", "", "external")];
     const group = (title, rows) => (rows.length ? `<section class="mgroup"><h4>${title}</h4><div class="mlist">${rows.join("")}</div></section>` : "");
     $("#page-menu").innerHTML = group("Play", play) + group("Go to", go) + group("More", more);
     const sheet = $("#page-sheet .sheet"), p = tintNow(pageTint(kind, d)) || P.DEFAULT;
@@ -6696,8 +6712,8 @@
     if (act === "next" || act === "queue") queueAll(pageShown(), act);
     else if (act === "artist" && arg) openRoute(`#artist/${encodeURIComponent(arg)}`);
     else if (act === "save") savePage();
-    else if (act === "copy") copyText(ytmUrl(kind, d.id || detail.id), "Link copied");
-    else if (act === "open") window.open(ytmUrl(kind, d.id || detail.id), "_blank", "noopener");
+    else if (act === "copy") copyText(pageUrl(kind, d), "Link copied");
+    else if (act === "open") window.open(pageUrl(kind, d), "_blank", "noopener");
     else if (act === "m3u") window.open(`/api/playlists/${encodeURIComponent(d.id)}.m3u`, "_blank", "noopener");
   }
 

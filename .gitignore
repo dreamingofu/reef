@@ -40,3 +40,7 @@ signed_sessions/
 direct_provider_connections/
 aliases.json
 aliases.json.tmp
+spotify_home.json
+spotify_home.json.tmp
+yt_links.json
+yt_links.json.tmp

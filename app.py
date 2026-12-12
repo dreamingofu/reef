@@ -48,6 +48,7 @@ import scrobble
 import settings
 import sources
 import spotify_artwork_api
+import spotify_home
 import store
 import streamer
 import tagging
@@ -814,6 +815,10 @@ def _ytm_off():
     return jsonify({"error": "YouTube Music is off (REEF_YTMUSIC=0)"}), 502
 
 
+def _spotify_off():
+    return jsonify({"error": "Spotify charts and moods are off (Settings)"}), 404
+
+
 def _page(body, tracks_key="tracks"):
     """Mark kept, warm the first track, send. Blocked tracks were already dropped (or the page is flagged)."""
     _mark_kept(body[tracks_key])
@@ -823,24 +828,8 @@ def _page(body, tracks_key="tracks"):
 
 @app.get("/api/moods")
 def api_moods():
-    """YouTube Music's moods & genres, grouped by section. A failed refetch serves the last list (`stale`)."""
-    stale = False
-    try:
-        if not ytmusic.enabled():
-            raise RuntimeError("YouTube Music is off (REEF_YTMUSIC=0)")
-        items = ytmusic.moods()
-    except Exception as e:
-        items, stale = ytmusic.cached_moods(), True
-        if not items:
-            return jsonify(errors.payload(e)), 502
-    sections = {}
-    for m in items:
-        sections.setdefault(m["section"], []).append(
-            {"title": m["title"], "params": m["params"], "color": m["color"], "art": m["art"]})
-    body = {"sections": [{"title": k, "items": v} for k, v in sections.items()]}
-    if stale:
-        body["stale"] = True
-    return jsonify(body)
+    """Home's moods & genres (Spotify playlists played as YouTube audio), grouped by section; see tiles.py."""
+    return jsonify({"sections": tiles.sections(), "source": "spotify"})
 
 
 @app.get("/api/mood")
@@ -848,13 +837,12 @@ def api_mood():
     params = request.args.get("params", "")
     if not MOOD_PARAMS.match(params):
         return jsonify({"error": "invalid params"}), 400
-    if not ytmusic.enabled():
-        return _ytm_off()
-    try:
-        playlists = ytmusic.mood_playlists(params)
-    except Exception as e:
-        return jsonify(errors.payload(e)), 502
-    return jsonify({"title": ytmusic.mood_title(params), "playlists": playlists})
+    if not spotify_home.enabled():
+        return _spotify_off()
+    page = tiles.page(params)
+    if page is None:  # a YouTube Music mood from before: never answered with something else
+        return jsonify({"error": "This mood isn't there any more. Open Home again."}), 404
+    return jsonify(page)
 
 
 @app.get("/api/album/<browse_id>")
@@ -909,8 +897,11 @@ def api_artist(channel_id):
 
 @app.get("/api/playlist/<list_id>")
 def api_playlist(list_id):
+    """A YouTube Music playlist, or one of Home's Spotify ones (as stored, its songs under their YouTube ids)."""
     if not LIST_ID.match(list_id):
         abort(404)
+    if spotify_home.is_playlist(list_id):
+        return _page(spotify_home.playlist(list_id)) if spotify_home.enabled() else _spotify_off()
     if not ytmusic.enabled():
         return _ytm_off()
     try:
@@ -1662,34 +1653,22 @@ def api_personal_status():
     return jsonify(personal.status())
 
 
-# ---------- charts (YouTube Music) ----------
+# ---------- charts (Spotify's Top 50s, played as YouTube audio) ----------
 
 @app.get("/api/charts")
 def api_charts():
-    """YouTube Music charts for `country` (ZZ = global; default: the charts_country setting); see charts.py."""
+    """Spotify's Top 50 for `country` (ZZ = global; default: the charts_country setting); see charts.py."""
     code = (request.args.get("country") or charts.country()).strip().upper()
     if not charts.valid(code):
         return jsonify({"error": "country must be a two-letter code (ZZ = global)"}), 400
-    if not ytmusic.enabled():
-        return _ytm_off()
-    known = (charts.cached(charts.country()) or charts.cached("ZZ") or {}).get("countries")
-    if known and code not in known:
-        return jsonify({"error": f"no YouTube Music charts for {code}", "countries": known}), 400
-    try:
-        doc = charts.get(code)
-    except Exception as e:
-        return jsonify(errors.payload(e)), 502
-    blocked, names = blocklist.matcher(), aliases.resolver()
+    if not spotify_home.enabled():
+        return _spotify_off()
+    if request.args.get("country") and code not in charts.countries():
+        return jsonify({"error": f"Spotify has no Top 50 for {code}", "countries": charts.countries()}), 400
+    doc = charts.get(code)
     for s in doc["sections"]:
-        if s["kind"] == "artists":
-            s["items"] = [a for a in s["items"] if not blocked.artist(a["id"], a["name"])]
-            for a in s["items"]:
-                a["name"] = names.name(a["name"], a["id"])
-        else:
-            s["items"] = _mark_kept(blocked.tracks(s["items"]), names)
-    first = next((s["items"][0]["id"] for s in doc["sections"] if s["kind"] != "artists" and s["items"]), None)
-    if first:
-        _prefetch_listed([first])
+        _mark_kept(s["items"])
+        _prefetch_listed([s["items"][0]["id"]])
     return jsonify(doc)
 
 
@@ -1997,7 +1976,7 @@ THUMB_HOST_SUFFIXES = (".googleusercontent.com", ".ggpht.com")
 THUMB_HOSTS = {"i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i9.ytimg.com"}
 # The exact artwork CDN hosts of the other providers' track art (SoundCloud, Spotify, Apple Music), fetched as they are:
 # no subdomain wildcards, so the proxy stays a fixed list of image hosts.
-THUMB_ART_HOSTS = {"i1.sndcdn.com", "i.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
+THUMB_ART_HOSTS = {"i1.sndcdn.com", "i.scdn.co", "charts-images.scdn.co", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com",
                    "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com"}
 THUMB_URL_MAX = 1024
 THUMB_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
@@ -2178,8 +2157,8 @@ def main():
     log.setup()
     downloader.recover_deletes()  # before the worker: a keep must not claim a name a cut-short delete still holds
     downloader.start_worker()
-    tiles.start_refresher()
     home.start_refresher()
+    spotify_home.start_worker(home.foreign)
     scrobble.start_worker()
     threading.Thread(target=_chores, daemon=True, name="reef-chores").start()
     server = "flask-dev" if config.DEV else "waitress"

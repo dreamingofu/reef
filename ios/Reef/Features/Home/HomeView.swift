@@ -18,7 +18,7 @@ struct HomeView: View {
                         .accessibilityHint("Opens Search")
                         .accessibilityIdentifier("home.search")
                     ContinueListeningCard()
-                    HomeShortcuts()
+                    HomeShortcuts(feed: model.feed(on: settings.address).value)
                 }
                 .padding(.horizontal)
                 .padding(.bottom, -ReefTheme.Gap.xs)
@@ -33,7 +33,9 @@ struct HomeView: View {
         .navigationTitle("Home")
         .toolbarTitleDisplayMode(.inlineLarge)
         .refreshable(action: reload)
-        .task(id: settings.address, reload)
+        .task(id: settings.address) {
+            await model.loadUntilReady(using: settings.api)
+        }
         .errorAlert($model.message)
     }
 
@@ -151,9 +153,14 @@ struct HomeShortcuts: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Home's answer, for the YouTube songs the liked ones play as. Until it is here only those that need no link play.
+    let feed: HomeFeed?
 
     var body: some View {
-        let liked = library.liked(on: settings.address).value ?? []
+        let server = settings.address
+        let liked = (feed ?? HomeFeed(shelves: [], links: [:])).playable(library.liked(on: server).value ?? []) {
+            library.isKept($0, on: server)
+        }
         let columns = Array(repeating: GridItem(.flexible(), spacing: ReefTheme.Gap.sm),
                             count: typeSize.isAccessibilitySize ? 1 : 2)
         LazyVGrid(columns: columns, spacing: ReefTheme.Gap.sm) {

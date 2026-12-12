@@ -31,7 +31,6 @@ MUSIC_DIR = Path(os.environ.get("REEF_MUSIC_DIR") or _default_music_dir())
 DOWNLOAD_DIR = MUSIC_DIR / os.environ.get("REEF_SUBFOLDER", "Reef")
 TMP_DIR = Path(os.environ.get("REEF_TMP_DIR") or BASE_DIR / "tmp")
 HISTORY_FILE = Path(os.environ.get("REEF_HISTORY_FILE") or BASE_DIR / "history.json")
-TILES_FILE = BASE_DIR / "tiles.json"
 # YouTube Music moods & genres and their artwork, so a restart doesn't refetch them (git-ignored).
 BROWSE_FILE = Path(os.environ.get("REEF_BROWSE_FILE") or BASE_DIR / "browse.json")
 AUDIO_FORMAT = os.environ.get("REEF_AUDIO_FORMAT", "opus")
@@ -101,7 +100,16 @@ YTMUSIC = os.environ.get("REEF_YTMUSIC", "1").strip() != "0"
 # Anonymous YouTube Music personalisation (Settings can change it): 1 = report what's played under one persisted
 # visitor id so YouTube Music's own home learns the taste (no Google account). Off by default.
 YT_PERSONALIZE = os.environ.get("REEF_YT_PERSONALIZE", "0").strip() == "1"
-# YouTube Music charts country (ISO 3166-1 alpha-2) for /api/charts and the Home "Charts" shelf; ZZ = global.
+# Home's charts, moods and genres from Spotify's public playlists, played as YouTube audio (spotify_home.py; no account).
+# 1 / 0 = on / off. Unset: on, unless Spotify was turned off outright (REEF_SPOTIFY_WEB=0, or off in Settings); see
+# settings.spotify_home_default. Settings can change it.
+SPOTIFY_HOME = {"1": True, "0": False}.get(os.environ.get("REEF_SPOTIFY_HOME", "").strip())
+SPOTIFY_WEB_OFF = os.environ.get("REEF_SPOTIFY_WEB", "").strip() == "0"
+# The playlists as last read, and which YouTube song each of their songs plays as (yt_links.py). Caches, next to
+# history.json.
+SPOTIFY_HOME_FILE = Path(os.environ.get("REEF_SPOTIFY_HOME_FILE") or HISTORY_FILE.with_name("spotify_home.json"))
+YT_LINKS_FILE = Path(os.environ.get("REEF_YT_LINKS_FILE") or HISTORY_FILE.with_name("yt_links.json"))
+# Country of the Spotify Top 50 (ISO 3166-1 alpha-2) on Home and in /api/charts; ZZ = global.
 CHARTS_COUNTRY = (os.environ.get("REEF_CHARTS_COUNTRY", "ZZ").strip().upper() or "ZZ")[:2]
 # Artist display names (channel id or artist name -> the name to show and tag). Defaults next to history.json.
 ALIASES_FILE = Path(os.environ.get("REEF_ALIASES_FILE") or HISTORY_FILE.with_name("aliases.json"))

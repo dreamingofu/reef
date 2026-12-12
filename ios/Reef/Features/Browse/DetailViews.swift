@@ -192,7 +192,7 @@ struct MoodView: View {
                       failureTitle: "\(title) Didn't Load", retry: retry) { page in
             if page.playlists.isEmpty {
                 ContentUnavailableView("No Playlists", systemImage: "music.note.list",
-                                       description: Text("YouTube Music has nothing for \(title) right now."))
+                                       description: Text("Playlists for \(title) aren't here yet. Try again in a minute."))
                     .statePage()
             } else {
                 List(page.playlists) { card in

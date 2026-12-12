@@ -1,5 +1,18 @@
 # Reef — handoff notes (resume on another machine)
 
+## App icon and linked Home integration · 2026-12-12
+
+- Branch `dreamingofu/reef-home-integration`: the app icon `02ff070` (a child of main `fb25847`), then an ordinary merge of
+  Music `08e3a01` (Spotify charts and moods, YouTube links; its own section is below). Task `task_8166896fb412`.
+- One conflict, `HomeShortcuts.body`: the compact grid stays as it was, and Shuffle Liked now plays `HomeFeed.playable`
+  with the kept-copy check. Home loads with `HomeModel.loadUntilReady`; pull-to-refresh still loads once. Backend and web
+  files equal `08e3a01`; the icon and the Xcode project equal `02ff070`.
+- Checks on iPhone 17 (`A2C29F3F-589B-45A3-AFD8-090B5AA49241`): 439 `ReefTests` ran, two opt-in live probes skipped, none
+  failed, and `testShortcutsOpenTheirPagesAndShuffleLikedPlaysTheLikedSongs` passed. Result
+  `/private/tmp/claude-501/s/732690465395/scratchpad/home1/result.xcresult`. The fixtures send no `links`, so linked likes are
+  covered by unit tests only. No other UI test was run, nor the backend and web suites here.
+- Not pushed, installed or deployed from this worktree.
+
 ## UI/UX and Music integration · 2026-12-12
 
 - Worktree `reef-main-merge-ios-sources`, branch `dreamingofu/reef-main-merge-ios-sources`, base `39aa742` (main). Two
@@ -57,7 +70,54 @@ async correctness, batch 7 = tiny-art cache byte budget). The required audit / r
 later pushed and installed on the Android phone with the owner's authorization. Open: an unreproduced owner report
 (Home → Library stops playback), see CURRENT.
 
-## CURRENT: four music providers only (Music/Playtest, 2026-12-12)
+## CURRENT: Home's charts, moods and genres from Spotify, played as YouTube audio (Music/Playtest, 2026-12-12)
+
+- **Request** (owner): "the music on the homepage should all be audio linked to the respected youtube audio to avoid
+  bufffering, the charts, moods and genres should come from spotify with the respected youtube audio." Baseline
+  `922b192`. Uncommitted here: the root accepts, commits and pushes. Not deployed, not installed.
+- **Discovery** (`spotify_embed.py`, `spotify_home.py`): public embed pages (`open.spotify.com/embed/playlist/<id>`,
+  `__NEXT_DATA__`; no account, cookies dropped). 45 Top 50 charts (`CHARTS`) and 12 moods / genres with 2 editorial
+  playlists each (`CATEGORIES`, a fixed list), at most 50 songs per playlist. Order, names, artists, explicit flags and
+  chart ranks are Spotify's.
+- **Links** (`yt_links.py`, `yt_links.json`): each song to a YouTube Music song id, with `catalog_matching.acceptable` plus
+  title and score floors of 0.8. A manual fix in `matches.json` wins; `matches.json` is never written. No sure match =
+  the song is left out and its rank stays a gap.
+- **Worker**: one thread, one request per step, 0.5 s apart. Order: the chosen chart and its top 10, Home's 10 newest
+  songs of other providers, the first 3 songs of every playlist, the rest. Charts are read again after 6 h, playlists
+  after 24 h, links after 30 days. 429 and failures back off; the stored copy stays.
+- **Reads never ask the network**: `/api/home`, `/api/tiles`, `/api/moods`, `/api/mood`, `/api/charts`, and
+  `/api/playlist/<Spotify id>`. The first song of an opened chart or playlist is still prefetched, as before. Another
+  country's `/api/charts` answers `stale` and is read by the worker.
+- **Home's other songs** (`home._playable`): `sp:` / `ap:` / `sc:` songs, kept or not, show under their linked YouTube id
+  (`origin_id` names the original) and not at all until linked. `nd:` songs and a retired provider's saved songs stay
+  as they are. At most 300 such songs are linked (newest likes, shelves, recent plays first). Likes, history and `home.json` keep the original ids. A linked song's heart is the YouTube id's own.
+- **Clients**: `links` in `/api/home` maps original to YouTube ids, for the web's local recent plays and Recently kept, and
+  for the iPhone's Shuffle Liked. While `stale`, the web asks again up to 5 times and the iPhone up to 4. The web has no
+  search tiles any more: without Spotify's playlists there are no tiles. Installed iPhone builds get the Spotify charts
+  and moods from the shared API; Shuffle Liked, the retry and the empty mood text need a new build.
+- **Also changed**: `/api/charts` and the web Search landing show the same Spotify charts and moods. YouTube Music's Top
+  100, video, trending and top artist sections are gone from `/api/charts`.
+- **Switch**: `spotify_home` ("Spotify charts and moods", `REEF_SPOTIFY_HOME`). On by default without `spotify_web`; off
+  when Spotify was turned off outright (`spotify_web` false in Settings, or `REEF_SPOTIFY_WEB=0`), unless set itself. Off
+  = Spotify is never asked and nothing stored of it is served; Home's other songs are still linked.
+- **Before deploying**: older copies of `reef.env.example` carry `REEF_SPOTIFY_WEB=0`, which keeps this off. Add
+  `REEF_SPOTIFY_HOME=1` to the phone's `reef.env`, or turn the setting on.
+- **Limits**: the embed page is undocumented and can change. It has no album or cover per song, so those come from the
+  linked YouTube Music song. Linking needs YouTube Music on. Playlists fill in over some minutes after the first start.
+- **Left in place, unused by the app**: `ytmusic.moods`, `mood_playlists`, `refresh_mood_art`, `charts`, `chart_playlist`
+  (with their tests), and an old `tiles.json` on disk.
+- **Checks**: new regressions in `tests/test_spotify_home.py`, `tests/js/` and `ReefTests`. They failed first where they
+  could run: the 3 web ones and the 2 for linking with Spotify off; the first Python ones failed on the missing modules.
+  The iOS ones were not run before the change. The root ran: pytest 3219 passed, 88 skipped, 4 live deselected; node 231
+  passed; ruff, compileall and `node --check` clean; on iPhone 17 (`A2C29F3F-589B-45A3-AFD8-090B5AA49241`) 412
+  `ReefTests` and the Shuffle Liked shortcut UI test passed; 45 charts and 24 playlists read live; headless WebKit
+  played Global, Chill and Pop past 2 s from 206 `audio/mp4` answers. Not checked on a phone.
+  After that run `home.foreign` was changed (an old non-YouTube like is linked however many YouTube likes came after it;
+  regression failed first), and the full Python suite was run again here: 3220 passed, 88 skipped, 4 deselected.
+- **Live linking** (the worker against real Spotify and YouTube Music, scratch data, 330 requests in 316 s): the chart's
+  top 10 playable after 11 s, all 12 moods and genres after 49 s; 391 of 403 songs linked, no 429; `/api/home` took 3 ms.
+
+## four music providers only (Music/Playtest, 2026-12-12)
 
 - **Request** (owner): "remove all sources except youtube, spotify, soundcloud, and apple music". Baseline
   `dreamingofu/Music/Playtest`, `d2b8328`. Backend deployment and iPhone install pending.

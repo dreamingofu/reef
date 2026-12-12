@@ -5,20 +5,41 @@ struct HomeFeed: Decodable, Equatable, Sendable {
     let shelves: [HomeShelf]
     /// The first build hasn't finished: only the shelves that need no network are here yet.
     let stale: Bool
+    /// The YouTube song each of Home's other songs plays as (`sp:…` to a video id), found ahead of time; nil from a
+    /// server that doesn't link them.
+    let links: [String: String]?
 
     private enum CodingKeys: String, CodingKey {
-        case shelves, stale
+        case shelves, stale, links
     }
 
-    init(shelves: [HomeShelf], stale: Bool = false) {
+    init(shelves: [HomeShelf], stale: Bool = false, links: [String: String]? = nil) {
         self.shelves = shelves
         self.stale = stale
+        self.links = links
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         shelves = try container.decode([HomeShelf].self, forKey: .shelves).filter { $0.content != .unsupported }
         stale = try container.decodeIfPresent(Bool.self, forKey: .stale) ?? false
+        links = try container.decodeIfPresent([String: String].self, forKey: .links)
+    }
+
+    /// `tracks` as Home plays them (`home._playable`): YouTube's and the library's as they are, a retired provider's
+    /// when its saved copy can play, any other under its linked YouTube id; the rest are left out, so a tap never waits
+    /// for a search. What is stored (likes, history) keeps its own id.
+    func playable(_ tracks: [Track], isKept: (Track) -> Bool) -> [Track] {
+        guard let links else { return tracks }
+        return tracks.compactMap { track in
+            let source = track.sourceKey
+            if source == "yt" || source == "nd" || (TrackID.retiredNames[source] != nil && isKept(track)) {
+                return track
+            }
+            guard let id = links[track.id], TrackID.canonical(id) == id, TrackID.sourceKey(id) == "yt" else { return nil }
+            return Track(id: id, title: track.title, artist: track.artist, album: track.album,
+                         duration: track.duration, artists: track.artists, explicit: track.explicit)
+        }
     }
 }
 
@@ -36,7 +57,7 @@ struct HomeShelf: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     let content: Content
-    /// `ytmusic` for YouTube Music's own shelves.
+    /// `ytmusic` for YouTube Music's own shelves, `spotify` for the charts and moods (said in their titles).
     let source: String?
     /// The Charts shelf's full playlist.
     let playlistID: String?
