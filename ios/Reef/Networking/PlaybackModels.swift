@@ -93,10 +93,33 @@ struct StreamPolicy: Equatable, Sendable {
         return libraryCopyFailed ? nil : copyID(of: track)
     }
 
+    /// A kept song asks the server for its saved file before anything else (`?saved=`), then for its Navidrome copy:
+    /// whatever its `nd_id` or whether the server's settings have answered yet. So does a song whose kept state is
+    /// unknown (a session restored from before it was stored, a row the server didn't mark): the server answers
+    /// from its own kept list, else plays the path. Not for a song the server says isn't kept, a library track (its
+    /// own copy) or a placeholder, and not with "Play kept songs from your library" off, except for a retired
+    /// provider's song, which only ever plays a saved copy (the server enforces the same).
+    static func asksForSavedCopy(_ track: Track, policy: StreamPolicy?) -> Bool {
+        guard !track.isPlaceholder, track.sourceKey != "nd", track.kept != false else { return false }
+        guard let policy else { return true }
+        return policy.settings.preferLibrary || TrackID.retiredNames[track.sourceKey] != nil
+    }
+
     /// The stream id of `track`'s Navidrome copy, when it has one (a library track is its own).
     private static func copyID(of track: Track) -> String? {
         track.sourceKey == "nd" ? nil : track.libraryID.flatMap { TrackID.canonical("nd:" + $0) }
     }
+}
+
+/// How far a kept song's saved copies have been tried in one selection: each step is asked for at most once, in this
+/// order, and never comes back.
+enum SavedCopyStep: Sendable {
+    /// `?saved=<id>`: the saved file, else the Navidrome copy, else the path.
+    case file
+    /// `?saved=<id>&file=0`: the file didn't play; the Navidrome copy, else the path.
+    case library
+    /// No query: the path alone (the provider, or for a retired provider's song nothing).
+    case done
 }
 
 /// `POST /api/match`: the song a placeholder is (`{track, score, key, manual, cached}`).

@@ -35,6 +35,8 @@ struct PlaybackSession: Codable, Equatable, Sendable {
         let albumID: String?
         let artists: [StoredArtist]
         let libraryID: String?
+        /// The server said it is kept, so its saved file is asked for first (nil in a session saved before this).
+        let kept: Bool?
         let explicit: Bool
         let matchKey: String?
 
@@ -47,6 +49,7 @@ struct PlaybackSession: Codable, Equatable, Sendable {
             albumID = track.albumID
             artists = track.artists.map { StoredArtist(name: $0.name, id: $0.id) }
             libraryID = track.libraryID
+            kept = track.kept
             explicit = track.explicit
             matchKey = track.matchKey
         }
@@ -58,7 +61,7 @@ struct PlaybackSession: Codable, Equatable, Sendable {
             return Track(id: id, title: title, artist: artist, album: album, duration: duration,
                          albumID: albumID.flatMap(BrowseID.album),
                          artists: artists.map { ArtistCredit(name: $0.name, id: $0.id) },
-                         libraryID: libraryID.flatMap { TrackID.canonical("nd:" + $0) == nil ? nil : $0 },
+                         kept: kept, libraryID: libraryID.flatMap { TrackID.canonical("nd:" + $0) == nil ? nil : $0 },
                          explicit: explicit, matchKey: matchKey)
         }
     }

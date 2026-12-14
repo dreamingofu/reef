@@ -179,8 +179,16 @@ struct ReefAPI: Sendable {
 
     // MARK: - Library
 
+    /// Every row is kept, though the server's history entries don't say so (`kept_at`, no `kept`): mark them, so a
+    /// row plays its saved file first even before Navidrome has scanned it (no `nd_id`).
     func keptTracks() async throws -> [Track] {
-        try await get("api/history")
+        let rows: [Track] = try await get("api/history")
+        return rows.map { row in
+            row.kept == true ? row : Track(id: row.id, title: row.title, artist: row.artist, album: row.album,
+                                           duration: row.duration, albumID: row.albumID, artists: row.artists,
+                                           liked: row.liked, kept: true, libraryID: row.libraryID,
+                                           explicit: row.explicit, matchKey: row.matchKey)
+        }
     }
 
     func likedTracks() async throws -> [Track] {
@@ -425,8 +433,19 @@ struct ReefAPI: Sendable {
 
     /// The audio URL of a track. `fresh` asks the server to drop its cached upstream URL and resolve again
     /// (the web player's recovery, `?fresh=<token>`); the first request with a new token evicts.
-    func streamURL(for trackID: String, fresh: String? = nil) -> URL {
-        url("api/stream/" + Self.segment(trackID), query: fresh.map { ["fresh": $0] } ?? [:])
+    /// `saved` (a kept song's own id, `?saved=`) asks for its saved file first and, when that's gone, its Navidrome
+    /// copy before `trackID`; `skipSavedFile` (`&file=0`) leaves the file out after it didn't play. A server without
+    /// this ignores both and streams `trackID`.
+    func streamURL(for trackID: String, fresh: String? = nil, saved: String? = nil, skipSavedFile: Bool = false) -> URL {
+        var query: [String: String] = [:]
+        query["fresh"] = fresh
+        if let saved {
+            query["saved"] = saved
+            if skipSavedFile {
+                query["file"] = "0"
+            }
+        }
+        return url("api/stream/" + Self.segment(trackID), query: query)
     }
 
     /// A track's cover (`/api/art/<id>?size=`, clamped 64-1000 by the server). Placeholders have none.

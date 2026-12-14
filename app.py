@@ -116,7 +116,29 @@ def _failed(e, key):
 def _prefetch_listed(ids):
     """Warm the first few streams of a list the user is only looking at. A signed source's song is never warmed
     from a list: its resolve asks the gateway for a ticket and may fetch and convert the whole song."""
-    streamer.prefetch([i for i in ids if sources.parse(i)[0] not in sources.SIGNED])
+    streamer.prefetch([i for i in _unsaved(ids) if sources.parse(i)[0] not in sources.SIGNED])
+
+
+def _unsaved(ids):
+    """`ids` without the kept songs that have a saved copy to play (their file, or a Navidrome copy once the library
+    is set up) while "Play kept songs from your library" is on: warming their provider for a list would be wasted.
+    A kept song with neither still streams its provider, and with the setting off every one does: those stay."""
+    ids = list(ids)
+    if not ids or not settings.get("prefer_library"):
+        return ids
+    kept = _kept_ids()
+    return [i for i in ids if i not in kept or not _has_saved_copy(i, kept[i])]
+
+
+def _has_saved_copy(track_id, nd_id):
+    if nd_id and navidrome.configured():
+        return True
+    entry = _kept_entry(track_id)
+    opened = downloader.open_kept(entry) if entry else None
+    if opened is None:
+        return False
+    opened[0].close()
+    return True
 
 
 def _track(track_id):
@@ -528,7 +550,7 @@ def api_radio(track_id):
         tracks = blocklist.filter_tracks(ytmusic.radio(t[2]))
     except Exception as e:
         return jsonify(errors.payload(e)), 502
-    streamer.prefetch([r["id"] for r in tracks if r["id"] != t[1]][:2])
+    streamer.prefetch(_unsaved([r["id"] for r in tracks if r["id"] != t[1]][:2]))
     return jsonify(_mark_kept(tracks))
 
 
@@ -626,7 +648,7 @@ def api_link():
         msg = "Video not found or unavailable" if kind == "track" else "Playlist is empty or unavailable"
         return jsonify({"error": msg}), 404
     _mark_kept(body["tracks"])
-    streamer.prefetch([t["id"] for t in body["tracks"][:1]])
+    streamer.prefetch(_unsaved([t["id"] for t in body["tracks"][:1]]))
     return jsonify(body)
 
 
@@ -822,7 +844,7 @@ def _spotify_off():
 def _page(body, tracks_key="tracks"):
     """Mark kept, warm the first track, send. Blocked tracks were already dropped (or the page is flagged)."""
     _mark_kept(body[tracks_key])
-    streamer.prefetch([t["id"] for t in body[tracks_key][:1]])
+    streamer.prefetch(_unsaved([t["id"] for t in body[tracks_key][:1]]))
     return jsonify(body)
 
 
@@ -993,12 +1015,13 @@ def _saved_file(entry):
         raise
 
 
-def _saved_stream(track_id, fresh=None):
+def _saved_stream(track_id, fresh=None, with_file=True):
     """The audio of a retired provider's song: its saved file, else its Navidrome copy, never the provider. A song that
-    isn't kept answers 404 GONE, so a player may look for the same song on YouTube (/api/replace)."""
+    isn't kept answers 404 GONE, so a player may look for the same song on YouTube (/api/replace). `with_file` False
+    (`&file=0`, a client whose play of the file failed) skips the file."""
     entry = history.get(track_id)
     if entry:
-        resp = _saved_file(entry)
+        resp = _saved_file(entry) if with_file else None
         if resp is not None:
             return resp
         nd_id = _library_id(entry)
@@ -1012,8 +1035,69 @@ def _saved_stream(track_id, fresh=None):
                     "hint": f"Reef no longer plays songs from {name}"}), 404
 
 
+def _saved_first(track_id, fresh=None):
+    """`?saved=<kept id>` (opt-in, the iPhone app's): a kept song's saved copy before the id in the path. First its own
+    saved file, then (unless the path already is one) its Navidrome copy, found from the kept entry even when the
+    client never had its `nd_id`; None streams the path as usual. `&file=0` skips the file (the client's retry after
+    the file didn't play), so the same bytes never come back for that song. The path must be the song itself or a
+    library copy (`nd:`), so it stays what plays when there is no saved copy; a client without the query, or a server
+    without this, plays the path alone. Off with "Play kept songs from your library", except for a retired provider's
+    song, which only ever plays a saved copy. The file is read from Reef's own folder only; nothing is written."""
+    raw = request.args.get("saved", "")
+    if not raw or not TRACK_ID.match(raw) or not TRACK_ID.match(track_id):
+        return None
+    key, native = sources.parse(raw)
+    if key == "nd" or (key == "yt" and not VIDEO_ID.match(native)):
+        return None
+    tid = sources.track_id(key, native)
+    path_is_copy = sources.parse(track_id)[0] == "nd"
+    if track_id != tid and not path_is_copy:
+        return None
+    if not settings.get("prefer_library") and not _retired(tid):
+        return None
+    entry = _kept_entry(tid)
+    if not entry:
+        return None
+    if request.args.get("file") != "0":
+        resp = _saved_file(entry)
+        if resp is not None:
+            return resp
+    nd_id = None if path_is_copy else _library_id(entry)
+    if not nd_id:
+        return None
+    rng = request.range
+    # Mid-song (or a range past its end): another source's bytes at this offset would not be the same audio, so a
+    # failed copy answers its own error and the client retries from its next step. From the start, the path plays.
+    mid_song = bool(rng and rng.ranges and rng.ranges[0][0] != 0)
+    try:
+        resp = streamer.proxy(f"nd:{nd_id}", fresh=fresh)
+    except Exception as e:
+        logger.warning("stream saved_copy_failed id=%s error=%s", tid, type(e).__name__)
+        if not mid_song:
+            return None
+        resp = jsonify(errors.payload(e))
+        resp.status_code = 502
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    if resp.status_code < 400:
+        return resp
+    # The proxy answers an upstream error (502) instead of raising.
+    logger.warning("stream saved_copy_failed id=%s status=%s", tid, resp.status_code)
+    if mid_song:
+        return resp
+    resp.close()
+    return None
+
+
 @app.get("/api/stream/<track_id>")
 def api_stream(track_id):
+    # ?fresh=<token>: evict the cached URL and resolve again (the player's recovery). The first request
+    # carrying a given token evicts; the reloaded element's later Range requests repeat it harmlessly.
+    fresh = request.args.get("fresh", "").strip()[:64]
+    fresh = fresh if fresh not in ("", "0") else None
+    saved = _saved_first(track_id, fresh)
+    if saved is not None:
+        return saved
     t = _track(track_id)
     if not t and not _retired(track_id):
         abort(404)
@@ -1021,12 +1105,8 @@ def api_stream(track_id):
         # REEF_TEST_AUDIO (loopback only): a local file per id, Range/206 from send_file; YouTube is never asked.
         path = testaudio.pick(t[2])
         return send_file(path, mimetype=testaudio.mimetype(path), conditional=True, max_age=0)
-    # ?fresh=<token>: evict the cached URL and resolve again (the player's recovery). The first request
-    # carrying a given token evicts; the reloaded element's later Range requests repeat it harmlessly.
-    fresh = request.args.get("fresh", "").strip()[:64]
-    fresh = fresh if fresh not in ("", "0") else None
     if not t:
-        return _saved_stream(_retired(track_id)[1], fresh)
+        return _saved_stream(_retired(track_id)[1], fresh, with_file=request.args.get("file") != "0")
     try:
         return streamer.proxy(t[1], fresh=fresh)
     except Exception as e:

@@ -164,7 +164,7 @@ struct PlaybackControllerTests {
             // Same track, a fresh upstream URL, resumed where it failed.
             let url = try #require(h.engine.lastURL)
             #expect(url.path() == "/api/stream/aaaaaaaaaa1")
-            #expect(url.query()?.hasPrefix("fresh=") == true)
+            #expect(url.query()?.contains("fresh=") == true)
             h.engine.emit(.ready(duration: 100))
             #expect(h.engine.seeks.last == 30)
         }
@@ -194,7 +194,7 @@ struct PlaybackControllerTests {
 
         controller.play()
         #expect(h.engine.loads.count == 2)
-        #expect(h.engine.lastURL?.query()?.hasPrefix("fresh=") == true)
+        #expect(h.engine.lastURL?.query()?.contains("fresh=") == true)
         #expect(controller.retryCount == 0)
         h.engine.emit(.ready(duration: 100))
         #expect(h.engine.seeks.last == 12)

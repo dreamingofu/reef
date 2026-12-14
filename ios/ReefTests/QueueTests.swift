@@ -90,7 +90,7 @@ struct QueueTests {
         // Play loads it.
         h.controller.play()
         #expect(h.engine.loads.count == 2)
-        #expect(h.engine.lastURL?.query() == nil)
+        #expect(h.engine.lastURL?.query()?.contains("fresh=") != true)  // no fresh token (a kept-copy query may be there)
     }
 
     @Test func removingTheCurrentLastRowStopsOnTheNewLastRowWithoutAutoplay() {

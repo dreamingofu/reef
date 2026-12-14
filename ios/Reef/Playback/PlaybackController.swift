@@ -85,6 +85,10 @@ final class PlaybackController {
     @ObservationIgnored private var selection: UInt64 = 0
     /// The library copy failed during this selection: stream the track's own id.
     @ObservationIgnored private var libraryCopyFailed = false
+    /// The next saved-copy step of a kept song in this selection (file, then library copy, then neither).
+    @ObservationIgnored private var savedCopyStep = SavedCopyStep.file
+    /// The step the current load asked for; nil when it carried no saved query.
+    @ObservationIgnored private var loadedSavedCopyStep: SavedCopyStep?
     @ObservationIgnored private var matchTask: Task<Void, Never>?
     /// What the server allows (library copies, personalisation), for `api.server` only; nil while unknown.
     @ObservationIgnored private(set) var policy: StreamPolicy?
@@ -467,6 +471,7 @@ final class PlaybackController {
             closeListen(skipped: true)
             selection += 1
             libraryCopyFailed = false
+            savedCopyStep = .file
         }
         listen?.resetBaseline()
         clearSeekFence()
@@ -484,17 +489,29 @@ final class PlaybackController {
         status = .loading
         if track.isPlaceholder {
             activeLoad = nil
+            loadedSavedCopyStep = nil
             isStreamingLibraryCopy = false
             engine.stop()
             publishNowPlaying()
             match(entry)
             return
         }
-        let streamID = StreamPolicy.streamID(for: track, policy: policy, libraryCopyFailed: libraryCopyFailed)
+        let asksForSavedCopy = StreamPolicy.asksForSavedCopy(track, policy: policy)
+        let savedStep = asksForSavedCopy ? savedCopyStep : .done
+        let isRetired = TrackID.retiredNames[track.sourceKey] != nil
+        var streamID = StreamPolicy.streamID(for: track, policy: policy, libraryCopyFailed: libraryCopyFailed)
+        if asksForSavedCopy, savedStep == .done, isRetired {
+            // A retired provider's song had its file and its copy tried: its own id would only serve the file again.
+            streamID = nil
+        } else if streamID == nil, savedStep != .done, !isRetired, track.kept == true || track.libraryID != nil {
+            // Its source is off on the server, but a saved copy plays without it; the server answers 404 otherwise.
+            streamID = track.id
+        }
         guard let streamID else {
             // Nothing may stream it: its source is off on the server, or a retired provider's song has no saved copy
             // to play. Say so, load nothing.
             activeLoad = nil
+            loadedSavedCopyStep = nil
             isStreamingLibraryCopy = false
             engine.stop()
             wantsToPlay = false
@@ -505,16 +522,18 @@ final class PlaybackController {
             publishNowPlaying()
             return
         }
-        startStream(streamID, of: track, fresh: fresh)
+        startStream(streamID, of: track, fresh: fresh, savedStep: savedStep)
     }
 
-    /// Hands `streamID` to the engine as the current load.
-    private func startStream(_ streamID: String, of track: Track, fresh: String?) {
+    /// Hands `streamID` to the engine as the current load, asking for `track`'s saved copy first per `savedStep`.
+    private func startStream(_ streamID: String, of track: Track, fresh: String?, savedStep: SavedCopyStep) {
         loadCounter += 1
         let id = MediaLoadID(rawValue: loadCounter)
         activeLoad = id
         isStreamingLibraryCopy = streamID != track.id
-        engine.load(api.streamURL(for: streamID, fresh: fresh), id: id)
+        loadedSavedCopyStep = savedStep == .done ? nil : savedStep
+        engine.load(api.streamURL(for: streamID, fresh: fresh, saved: savedStep == .done ? nil : track.id,
+                                  skipSavedFile: savedStep == .library), id: id)
         publishNowPlaying()
     }
 
@@ -525,6 +544,7 @@ final class PlaybackController {
         closeListen(skipped: true)
         selection += 1
         libraryCopyFailed = false
+        savedCopyStep = .file
         retryCount = 0
         queueState.select(index)
         activeLoad = nil
@@ -534,6 +554,7 @@ final class PlaybackController {
         clearSeekFence()
         needsReload = true
         reloadNeedsFreshURL = false
+        loadedSavedCopyStep = nil
         isStreamingLibraryCopy = false
         engine.stop()
         wantsToPlay = false
@@ -680,8 +701,20 @@ final class PlaybackController {
         reloadNeedsFreshURL = true
         failedLoad = activeLoad
         listen?.resetBaseline()
-        if isStreamingLibraryCopy {
-            libraryCopyFailed = true
+        // Each step is given up once per selection: the file (whatever the server sent for it), then the library copy
+        // (the server's, or the `nd:` path), then the path alone. Nothing goes back, so the same bytes never loop.
+        switch loadedSavedCopyStep {
+        case .file:
+            savedCopyStep = .library
+        case .library:
+            savedCopyStep = .done
+            if isStreamingLibraryCopy {
+                libraryCopyFailed = true
+            }
+        case .done, nil:
+            if isStreamingLibraryCopy {
+                libraryCopyFailed = true
+            }
         }
         Log.playback.error("Stream failed (retry \(self.retryCount)): \(message, privacy: .public)")
         guard wantsToPlay, let delay = retryPolicy.delay(beforeAttempt: retryCount + 1) else {
@@ -758,6 +791,8 @@ final class PlaybackController {
         pendingSeek = nil
         clearSeekFence()
         libraryCopyFailed = false
+        savedCopyStep = .file
+        loadedSavedCopyStep = nil
         isStreamingLibraryCopy = false
         selection += 1
         engine.stop()

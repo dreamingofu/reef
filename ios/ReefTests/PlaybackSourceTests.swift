@@ -63,16 +63,25 @@ struct PlaybackSourceTests {
         h.controller.play([Self.kept, Self.plain], startingAt: 0)
         h.engine.emit(.ready(duration: 100))
         h.engine.emit(.playing)
-        h.engine.emit(.failed("library copy gone"))
+        // First the copy without the saved file (which, for all the player knows, is what failed), then the
+        // canonical id.
+        h.engine.emit(.failed("saved file or copy failed"))
         #expect(h.controller.status == .retrying(attempt: 1))
         #expect(await waitUntil { h.sleeper.pendingCount == 1 })
         h.sleeper.fireAll()
         #expect(await waitUntil { h.engine.loads.count == 2 })
+        #expect(path(h.engine.lastURL) == "/api/stream/nd%3Alib7")
+        #expect(h.engine.lastURL?.query()?.contains("file=0") == true)
+        h.engine.emit(.failed("library copy gone"))
+        #expect(h.controller.status == .retrying(attempt: 2))
+        #expect(await waitUntil { h.sleeper.pendingCount == 1 })
+        h.sleeper.fireAll()
+        #expect(await waitUntil { h.engine.loads.count == 3 })
         #expect(path(h.engine.lastURL) == "/api/stream/aaaaaaaaaa1")
         #expect(!h.controller.isStreamingLibraryCopy)
 
         // The canonical stream failing too never flips back to the copy, and the budget still ends.
-        for attempt in 2...3 {
+        for attempt in 3...3 {
             h.engine.emit(.failed("still failing"))
             #expect(await waitUntil { h.sleeper.pendingCount == 1 })
             h.sleeper.fireAll()
@@ -175,26 +184,27 @@ struct PlaybackSourceTests {
         h.controller.play([Self.monochrome], startingAt: 0)
         #expect(path(h.engine.lastURL) == "/api/stream/nd%3Alib9")
         h.engine.emit(.ready(duration: 100))
-        h.engine.emit(.failed("copy gone"))
-        #expect(await waitUntil { h.sleeper.pendingCount == 1 })
-        h.sleeper.fireAll()
+        // The saved-file query (ignored by an older server) and then the copy alone: never `mc:9` itself.
+        for attempt in 1...2 {
+            #expect(await waitUntil { h.engine.loads.count == attempt })
+            h.engine.emit(.failed("copy gone"))
+            #expect(await waitUntil { h.sleeper.pendingCount == 1 })
+            h.sleeper.fireAll()
+        }
         #expect(await waitUntil {
             if case .failed = h.controller.status { return true }
             return false
         })
-        #expect(h.engine.loads.count == 1)
+        #expect(h.engine.loads.count == 2)
+        #expect(h.engine.loads.allSatisfy { path($0.url) == "/api/stream/nd%3Alib9" })
     }
 
-    @Test func aRetiredSongsFailedCopyFallsBackToTheSavedFileOnACurrentServer() async {
+    @Test func aRetiredSongAsksForItsSavedFileBeforeItsCopyOnACurrentServer() {
         let h = PlaybackHarness()
         h.controller.updatePolicy(TestPolicies.policy(), for: PlaybackHarness.server)
         h.controller.play([Self.monochrome], startingAt: 0)
-        h.engine.emit(.ready(duration: 100))
-        h.engine.emit(.failed("copy gone"))
-        #expect(await waitUntil { h.sleeper.pendingCount == 1 })
-        h.sleeper.fireAll()
-        #expect(await waitUntil { h.engine.loads.count == 2 })
-        #expect(path(h.engine.lastURL) == "/api/stream/mc%3A9")
+        #expect(path(h.engine.lastURL) == "/api/stream/nd%3Alib9")
+        #expect(h.engine.lastURL?.query() == "saved=mc%3A9")
     }
 
     // MARK: Policy loading

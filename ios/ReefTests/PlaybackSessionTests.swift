@@ -142,7 +142,7 @@ struct PlaybackSessionTests {
         // Play loads it and resumes where it was once ready.
         h.controller.play()
         #expect(h.engine.loads.count == 1)
-        #expect(h.engine.lastURL?.query() == nil)
+        #expect(h.engine.lastURL?.query()?.contains("fresh=") != true)  // no fresh token (a kept-copy query may be there)
         #expect(h.engine.seeks.isEmpty)
         h.engine.emit(.ready(duration: 50))
         #expect(h.engine.seeks == [33])
