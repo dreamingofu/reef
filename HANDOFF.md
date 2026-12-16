@@ -1,5 +1,11 @@
 # Reef — handoff notes (resume on another machine)
 
+## Full Kept library · 2026-12-15
+
+- In `UI-UX` on `dreamingofu/UI/UX`, commit `a04d6fc` above `50ebbbb` makes GET `/api/history` return every saved entry in stored order. The helper still defaults to 50 for recent lists. Both iPhone and web use this route. Claude (`term_92be7bb2-9a0d-4e5e-bfe2-4921e487cc63`) released the worktree after the fix. Codex reviewed the diff and verified the response.
+- `python -m pytest -q tests/test_library.py tests/test_delete_kept.py` failed on 50 of 601 tracks before the fix and passed all 113 cases after it. Independent Flask checks matched all fields and order for 0, 1, 49, 50, 51, 601 and 2,001 entries. Ruff, Node syntax, 231 JS tests and diff checks passed. Applying the patch to a temporary copy of main `bca06ac` and including `tests/test_saved_first_stream.py` yielded 142 passes.
+- No app or data changes needed. Pending authorized main integration and Android server update, then refresh Kept and verify the live count.
+
 ## Personal iPhone Home · 2026-12-12
 
 - The owner's 15 Spotify screenshots guide the native layout. Keep Reef red. Pin only the initial and available filters. Search lives in the bottom bar. Find Music on empty Home focuses Search. The first screen prioritizes library shortcuts, Your top mixes and Recents. The selection in `PersonalHome.swift` excludes charts, mood tiles and generic provider shelves while keeping the shared feed available to Search.
