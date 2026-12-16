@@ -1290,7 +1290,8 @@ def api_job_delete(job_id):
 
 @app.get("/api/history")
 def api_history():
-    return jsonify(history.list_recent())
+    """Every kept song, newest first (the Library's Kept list): no cap, so the oldest keeps show too."""
+    return jsonify(history.list_recent(limit=None))
 
 
 @app.delete("/api/history/<track_id>")

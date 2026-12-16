@@ -354,6 +354,10 @@ def test_history_keeps_every_kept_track(client, files, monkeypatch):
     history.add({"id": vid(n), "title": "newest", "file": "/m/new.opus"})
     assert len(history.ids()) == n + 1 and len(history.list_recent(limit=None)) == n + 1
     assert len(history.list_recent()) == 50 and history.list_recent()[0]["id"] == vid(n)
+    # The Library's Kept list is every kept song, newest first as stored, the oldest included; not the helper's 50.
+    listed = [e["id"] for e in client.get("/api/history").get_json()]
+    assert len(listed) == n + 1 == 601 and listed == [e["id"] for e in history.list_recent(limit=None)]
+    assert listed[0] == vid(n) and listed[-1] == vid(n - 1)
     oldest, older = vid(n - 1), vid(n - 2)  # the file's tail, past entry 500: nd-599 and no nd_id
     assert n - 1 == 599
     out = app._mark_kept([{"id": oldest}, {"id": older}, {"id": A}])

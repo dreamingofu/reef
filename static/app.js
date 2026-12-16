@@ -1356,7 +1356,7 @@
   }, true);
 
   // ---------- keep state ----------
-  // /api/history is only the latest 50 keeps; lists from the server also mark `kept`, so older keeps count too.
+  // /api/history lists every keep; lists from the server also mark `kept`, so keeps made since it loaded count too.
   const keptIds = new Set();
   // Kept tracks Navidrome has scanned: track id -> Navidrome song id, from server lists (`nd_id`) and history.
   const ndIds = new Map();
